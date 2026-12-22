@@ -171,12 +171,13 @@ async def businesses(request: Request):
 @private.get("/simulator")
 async def simulator(request: Request):
     return page(request, "simulator.html", tab="simulator",
+                microphone=request.app.state.service.settings.stt_provider == "whisper",
                 practice=request.app.state.service.settings.llm_provider == "practice",
                 businesses=await db(request.app.state.service.store.businesses))
 
 
 @router.websocket("/simulator/ws")
-async def simulator_ws(ws: WebSocket, business: str, caller: str = ""):
+async def simulator_ws(ws: WebSocket, business: str, caller: str = "", voice: int = 0):
     # Cookies travel with cross-site WebSockets, so check where the page came from.
     if not ws.session.get("user") or urlparse(ws.headers.get("origin", "")).netloc != ws.headers.get("host"):
         return await ws.close(1008)
@@ -185,25 +186,39 @@ async def simulator_ws(ws: WebSocket, business: str, caller: str = ""):
     b = await db(svc.store.business, business)
     if not b:
         return await ws.close(1008)
-    media, stt, lines = SimMedia(), TypedSTT(), asyncio.Queue()
+    lines = asyncio.Queue()
+    # Speaking uses free local speech only, so trying it can never cost money.
+    voice = voice and svc.settings.stt_provider == "whisper"
+    media = SimMedia(lines.put_nowait if voice else None)
+
+    async def send(item):
+        await (ws.send_bytes(item) if isinstance(item, bytes) else ws.send_json(item))
 
     async def sender():
         while True:
-            await ws.send_json(await lines.get())
+            await send(await lines.get())
 
     async def receiver():
         try:
             while True:
-                if text := (await ws.receive_text()).strip():
+                msg = await ws.receive()
+                if msg["type"] == "websocket.disconnect":
+                    return
+                if voice:
+                    if len(audio := msg.get("bytes") or b"") <= 8000:
+                        media.caller_audio(audio)
+                elif text := (msg.get("text") or "").strip():
                     stt.say(text[:1000])
-        except WebSocketDisconnect:
+        finally:
             media.hang_up()
 
     call, _ = await db(svc.store.open_call, b, f"sim-{uuid.uuid4().hex}", normalize_phone(caller), 0, True)
-    tasks = [asyncio.create_task(sender()), asyncio.create_task(receiver())]
+    tasks = [asyncio.create_task(sender())]
     end = {"end": call.id, "error": ""}
     try:
-        await svc.session(b, call, media, stt=stt, tts=SilentTTS(), sms=LogSMS(),
+        stt = svc.make_stt(b) if voice else TypedSTT()
+        tasks.append(asyncio.create_task(receiver()))
+        await svc.session(b, call, media, stt=stt, tts=None if voice else SilentTTS(), sms=LogSMS(),
                           on_line=lambda line: lines.put_nowait(dict(line))).run()
         end["error"] = (await db(svc.store.call, call.id)).error
     except Exception as e:
@@ -217,7 +232,7 @@ async def simulator_ws(ws: WebSocket, business: str, caller: str = ""):
         await asyncio.gather(*tasks, return_exceptions=True)
         try:
             while not lines.empty():
-                await ws.send_json(lines.get_nowait())
+                await send(lines.get_nowait())
             await ws.send_json(end)
             await ws.close()
         except (RuntimeError, WebSocketDisconnect):

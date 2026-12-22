@@ -3,15 +3,18 @@
 # USD. Checked December 2026 where noted. Edit when your plan or a price changes.
 llm_per_million_tokens:           # matched by substring of the model ID, first match wins
   - {match: practice, input: 0,    output: 0,     cache_read: 0,    cache_write: 0}   # not a real model
+  - {match: phone-agent-local, input: 0, output: 0, cache_read: 0, cache_write: 0}  # on your own computer
   - {match: opus-5,   input: 4.00, output: 20.00, cache_read: 0.20, cache_write: 5.00}
   - {match: sonnet-5, input: 2.00, output: 10.00, cache_read: 0.10, cache_write: 2.50}
   - {match: haiku-5,  input: 0.10, output: 0.50,  cache_read: 0.01, cache_write: 0.125}
   # Fallback for a model not listed above. Deliberately high so costs are never understated.
   - {match: "",       input: 8.00, output: 40.00, cache_read: 0.80, cache_write: 10.00}
 stt_per_minute:
+  whisper: 0                      # on your own computer
   deepgram: 0.0100                # placeholder, NOT verified; put your plan's rate here
   transcribe: 0.0240              # placeholder, NOT verified; varies by region and tier
 tts_per_million_chars:
+  piper: 0                        # on your own computer
   elevenlabs: 40.00               # Flash v2.5 API list price
   polly: 16.00                    # neural voices
 telephony_per_minute:

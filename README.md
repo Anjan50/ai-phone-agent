@@ -30,6 +30,7 @@ phone quality in `data/voices`, so the owner can pick by ear (costs a few cents 
 
 ## Guides
 
+0. [Free, on your own computer: talk to it by microphone](docs/free-local.md)
 1. [First test on your own phone](docs/first-test.md)
 2. [Call forwarding by carrier](docs/forwarding.md)
 3. [Running it on AWS](docs/aws.md)

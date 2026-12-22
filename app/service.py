@@ -1,6 +1,8 @@
 """Wires settings, storage and providers together; starts call sessions."""
+import asyncio
 import hashlib
 import hmac
+import logging
 from collections.abc import Callable
 
 from .agent.session import CallSession
@@ -8,6 +10,8 @@ from .config import Settings, get_rates
 from .db import Business, Call, Database
 from .providers import factory
 from .store import Store
+
+log = logging.getLogger(__name__)
 
 
 class Service:
@@ -32,6 +36,18 @@ class Service:
         if name not in self._shared:
             self._shared[name] = getattr(self, f"make_{name}")()
         return self._shared[name]
+
+    async def warm_up(self) -> None:
+        """Local models take a while to load; do it before the first caller, not during."""
+        try:
+            if self.settings.stt_provider == "whisper" and self.settings.tts_provider == "piper":
+                from .providers.local_speech import warm_up
+                await asyncio.to_thread(warm_up, self.shared("tts"))
+            if self.settings.llm_provider == "ollama":
+                await self.shared("llm").complete("Reply with one word.", "Ready?")
+            log.info("local models are ready")
+        except Exception as e:
+            log.warning("local models are not ready: %s", e)
 
     def session(self, business: Business, call: Call, media, *, stt=None, tts=None, sms=None,
                 staff_unavailable: bool = False, on_line: Callable | None = None) -> CallSession:

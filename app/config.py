@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-1"
     anthropic_api_key: str = ""
     openai_api_key: str = ""
+    ollama_url: str = "http://127.0.0.1:11434"
 
     stt_provider: str = "deepgram"
     deepgram_api_key: str = ""

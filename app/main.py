@@ -39,9 +39,12 @@ def create_app(settings: Settings | None = None, service: Service | None = None)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        task = asyncio.create_task(tidy())
+        tasks = [asyncio.create_task(tidy())]
+        if "ollama" in settings.llm_provider or settings.stt_provider == "whisper":
+            tasks.append(asyncio.create_task(service.warm_up()))
         yield
-        task.cancel()
+        for t in tasks:
+            t.cancel()
 
     app = FastAPI(title="AI phone agent", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.service, app.state.live, app.state.login_failures = service, set(), {}

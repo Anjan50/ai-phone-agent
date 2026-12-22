@@ -1,7 +1,7 @@
 """A pretend phone line and typed speech, for the browser simulator, the demo and the tests."""
 import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 from .base import SAMPLE_RATE, MediaEvent, STTEvent
 
@@ -9,7 +9,8 @@ from .base import SAMPLE_RATE, MediaEvent, STTEvent
 class SimMedia:
     """Behaves like Twilio: buffers audio, plays it in real time, echoes marks when reached."""
 
-    def __init__(self):
+    def __init__(self, listener: Callable | None = None):
+        self._listener = listener  # hears what a caller would: audio bytes, and {"clear"} when it stops
         self._events: asyncio.Queue[MediaEvent] = asyncio.Queue()
         self._play_until = 0.0
         self._marks: list[tuple[str, asyncio.TimerHandle]] = []
@@ -25,6 +26,8 @@ class SimMedia:
 
     async def send_audio(self, mulaw: bytes) -> None:
         self._play_until = max(self._play_until, time.monotonic()) + len(mulaw) / SAMPLE_RATE
+        if self._listener:
+            self._listener(bytes(mulaw))
 
     async def send_mark(self, name: str) -> None:
         delay = max(0, self._play_until - time.monotonic())
@@ -35,6 +38,8 @@ class SimMedia:
 
     async def clear(self) -> None:
         self.cleared += 1
+        if self._listener:
+            self._listener({"clear": True})
         self._play_until = 0.0
         for name, timer in self._marks:  # Twilio returns outstanding marks on clear
             if not timer.cancelled() and timer.when() > asyncio.get_running_loop().time():

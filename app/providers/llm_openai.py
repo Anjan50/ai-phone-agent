@@ -8,8 +8,8 @@ from .base import LLMError, Msg, TextDelta, ToolCall, TurnDone, Usage
 
 
 class OpenAILLM:
-    def __init__(self, client, model: str):
-        self.client, self.model = client, model
+    def __init__(self, client, model: str, extra: dict | None = None):
+        self.client, self.model, self._extra = client, model, extra or {}
 
     @staticmethod
     def _messages(system: str, messages: list[Msg]) -> list[dict]:
@@ -35,7 +35,7 @@ class OpenAILLM:
         text, calls, usage, finish = "", {}, Usage(), None
         try:
             stream = await self.client.chat.completions.create(
-                model=self.model, stream=True, stream_options={"include_usage": True},
+                model=self.model, stream=True, stream_options={"include_usage": True}, **self._extra,
                 messages=self._messages(f"{system}\n\n{context}", messages),
                 tools=[{"type": "function", "function": {
                     "name": t["name"], "description": t["description"],
@@ -66,7 +66,7 @@ class OpenAILLM:
         try:
             r = await self.client.chat.completions.create(
                 model=self.model, messages=[{"role": "system", "content": system},
-                                            {"role": "user", "content": prompt}])
+                                            {"role": "user", "content": prompt}], **self._extra)
         except openai.OpenAIError as e:
             raise LLMError(f"{type(e).__name__}: {e}") from e
         return (r.choices[0].message.content or "").strip(), _usage(r.usage)

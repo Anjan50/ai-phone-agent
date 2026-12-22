@@ -1,0 +1,3 @@
+# Free speech on your own computer. Not needed on the server.
+faster-whisper>=1.2,<2
+piper-tts>=1.9,<2

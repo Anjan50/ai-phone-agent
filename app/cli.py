@@ -4,6 +4,7 @@
   load FILE...         add or update businesses from YAML
   prompt SLUG          print the exact prompt the agent uses for a business
   check                show which providers are configured, without calling them
+  local [--yes]        set up the free AI and speech on this computer (lists the downloads first)
   voices [TEXT]        make sample WAVs from every configured voice provider (small cost)
 """
 import asyncio
@@ -12,6 +13,8 @@ import sys
 from pathlib import Path
 
 from .config import ROOT, get_settings
+
+LOCAL_MODEL = "qwen3:8b"
 
 
 def init() -> None:
@@ -70,6 +73,51 @@ def check() -> None:
     print(f"Twilio webhooks: {'configured' if s.twilio_auth_token else 'NOT ready: TWILIO_AUTH_TOKEN is not set'}")
 
 
+def local(yes: bool) -> None:
+    """Free assistant on this computer: Ollama runs the model, Whisper and Piper do the speech."""
+    import json
+    import shutil
+    import urllib.request
+
+    from .providers.local_speech import MODELS, VOICES, WHISPER
+    base = "https://huggingface.co"
+    files = {WHISPER / n: f"{base}/Systran/faster-whisper-small/resolve/main/{n}"
+             for n in ("config.json", "tokenizer.json", "vocabulary.txt", "model.bin")}
+    for v in VOICES.values():
+        lang, name, quality = v.split("-")
+        for ext in (".onnx", ".onnx.json"):
+            files[MODELS / (v + ext)] = (f"{base}/rhasspy/piper-voices/resolve/main/"
+                                         f"{lang[:2]}/{lang}/{name}/{quality}/{v}{ext}")
+    todo = {p: u for p, u in files.items() if not p.exists()}
+    print(f"Speech models: {len(todo)} files to download from huggingface.co (about 610 MB in all)")
+    print(f"AI model: {LOCAL_MODEL} from ollama.com (about 5.2 GB), if you don't have it yet")
+    if not yes:
+        return print("Nothing downloaded. Run again with --yes to go ahead.")
+    for p, u in todo.items():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        part = p.with_name(p.name + ".part")
+        with urllib.request.urlopen(u, timeout=60) as r, part.open("wb") as f:
+            shutil.copyfileobj(r, f)
+        part.replace(p)
+        print("got", p.name)
+
+    def ollama(path: str, body: dict) -> None:
+        req = urllib.request.Request(get_settings().ollama_url + path, json.dumps(body).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=3600) as r:
+            for line in r:
+                if error := json.loads(line).get("error"):
+                    sys.exit(f"Ollama: {error}")
+    try:
+        ollama("/api/pull", {"model": LOCAL_MODEL})
+        # Ollama's default context is too short for the prompt plus a whole call.
+        ollama("/api/create", {"model": "phone-agent-local", "from": LOCAL_MODEL, "parameters": {"num_ctx": 12288}})
+    except OSError as e:
+        sys.exit(f"Ollama isn't answering ({e}). Install it from https://ollama.com and start it.")
+    print("Ready. In .env set LLM_PROVIDER=ollama, LLM_MODEL=phone-agent-local, STT_PROVIDER=whisper, "
+          "TTS_PROVIDER=piper, then restart the app.")
+
+
 async def voices(text: str) -> None:
     import io
     import wave
@@ -108,6 +156,8 @@ def main() -> None:
             prompt(slug)
         case ["check"]:
             check()
+        case ["local", *flags]:
+            local("--yes" in flags)
         case ["voices", *text]:
             asyncio.run(voices(" ".join(text)))
         case _:

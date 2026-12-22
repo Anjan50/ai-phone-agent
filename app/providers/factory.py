@@ -18,6 +18,11 @@ def make_llm(s: Settings) -> LLM:
         from .llm_practice import PracticeLLM
         return PracticeLLM()
     model = _need(s.llm_model, "LLM_MODEL")
+    if s.llm_provider == "ollama":  # free, on this computer
+        from openai import AsyncOpenAI
+        from .llm_openai import OpenAILLM
+        return OpenAILLM(AsyncOpenAI(base_url=f"{s.ollama_url}/v1", api_key="local", max_retries=0, timeout=60),
+                         model, extra={"reasoning_effort": "none", "temperature": 0.3})
     if s.llm_provider == "openai":
         from openai import AsyncOpenAI
         from .llm_openai import OpenAILLM
@@ -39,6 +44,9 @@ def make_stt(s: Settings, keyterms: list[str]) -> STTSession:
     if s.stt_provider == "transcribe":
         from .stt_transcribe import TranscribeSTT
         return TranscribeSTT(s.aws_region)
+    if s.stt_provider == "whisper":
+        from .local_speech import WhisperSTT
+        return WhisperSTT(keyterms)
     raise ConfigError(f"unknown STT_PROVIDER {s.stt_provider!r}")
 
 
@@ -50,6 +58,9 @@ def make_tts(s: Settings, provider: str = "") -> TTS:
                              _need(s.elevenlabs_voice_id, "ELEVENLABS_VOICE_ID"), s.elevenlabs_model)
     if provider == "polly":
         return PollyTTS(s.aws_region, {"en": s.polly_voice_en, "es": s.polly_voice_es}, engine=s.polly_engine)
+    if provider == "piper":
+        from .local_speech import PiperTTS
+        return PiperTTS()
     raise ConfigError(f"unknown TTS_PROVIDER {provider!r}")
 
 
