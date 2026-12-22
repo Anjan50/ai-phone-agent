@@ -9,9 +9,9 @@ import { EmptyState } from "./states";
 export function NotConnected() {
   return (
     <EmptyState
-      icon={Unplug} title="This screen isn't connected to your phone yet"
-      body="Your callers' messages are in Follow-ups. You can see how this screen will look in the demo, which uses made-up data."
-      action={<div className="flex flex-wrap justify-center gap-2"><Button asChild><Link href={home}>Open follow-ups</Link></Button><DemoButton variant="outline">See the demo</DemoButton></div>}
+      icon={Unplug} title="This screen isn't ready yet"
+      body="You can see how this screen will look in the demo, which uses made-up data."
+      action={<div className="flex flex-wrap justify-center gap-2"><Button asChild><Link href={home}>Open the dashboard</Link></Button><DemoButton variant="outline">See the demo</DemoButton></div>}
     />
   );
 }

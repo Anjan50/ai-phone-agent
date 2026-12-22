@@ -35,6 +35,20 @@ phone quality in `data/voices`, so the owner can pick by ear (costs a few cents 
 2. [Call forwarding by carrier](docs/forwarding.md)
 3. [Running it on AWS](docs/aws.md)
 
+## The owner app
+
+`web/` is what owners use. It shows their calls (live, and past ones with recordings), reservations on a table or room
+plan, follow-ups, guests, pickup orders, offers, insights and settings, and lets them test the assistant by typing.
+**See a demo** on its front page opens made-up businesses. Messages and Planned features appear only there, because they
+aren't built.
+
+- **Tables and rooms:** once added in Settings, each booking gets one, and none is given twice.
+- **Pickup orders:** the assistant takes them only when the menu in Settings has dishes. Guests pay when they collect.
+- **Privacy:** owners can turn recording off, set how long recordings and transcripts are kept, delete a call, or delete
+  everything about one guest. Backups can hold deleted data for up to 30 more days.
+- **Legal pages:** `/privacy` and `/terms` are drafts and say so. Have a lawyer check them, then fill in `legal` in
+  `web/src/lib/brand.ts`.
+
 ## Follow-ups
 
 Messages callers leave become a to-do list in the owner app (`web/`): urgent first, then groups, then the rest.
@@ -57,7 +71,8 @@ account signs them out at once. Set `OWNER_APP_URL` to the owner app's address, 
 ## Add a business
 
 Copy an example to `businesses/private/` (ignored by git), fill it in, and `load` it. Load again after any edit; the next
-call uses it. The agent treats `knowledge` as the only truth, so anything missing becomes a transfer or a message.
+call uses it. A business that its owner has changed in the owner app is left as it is, unless you use `load --replace`,
+which overwrites those changes. The agent treats `knowledge` as the only truth, so anything missing becomes a transfer or a message.
 
 ## Change a provider
 
@@ -100,9 +115,8 @@ hang up, or ring staff → if nobody presses a key, back to the agent to take a 
 
 ## Not built yet
 
-Billing, self-service onboarding for many businesses, analytics, listen-only learning, and staff typing replies live.
-The database already separates businesses, and `app/agent/session.py` is the one place a listen-only mode or live typing would plug in.
-Dashboard access is one shared password, so give it only to people who may see every business.
+Billing, owners signing up by themselves, two-way texting with guests, and listen-only learning. Your own dashboard
+has one shared password, so give it only to people who may see every business.
 
 ## Tests
 
@@ -113,3 +127,6 @@ pytest
 
 No accounts needed. To run against PostgreSQL, set `TEST_DATABASE_URL` to an **empty throwaway** database: its tables
 are dropped before every test.
+
+For the owner app, run `npm run lint` and `npm run build` in `web/`. GitHub runs all of this on every push, and also builds
+the containers and checks that each address reaches the right one.

@@ -157,7 +157,7 @@ def business(a) -> None:
 
 def status(_) -> None:
     url = f"https://{read_env()['DOMAIN']}"
-    print(url)
+    print(f"Owner app:      {url}\nYour dashboard: {url.replace('://', '://desk.')}")
     try:
         print("health:", json.load(urllib.request.urlopen(url + "/healthz", timeout=10)))
     except Exception as e:

@@ -5,7 +5,7 @@ import { LanguageBadge } from "@/components/app/chips";
 import { LiveDot } from "@/components/app/live-indicator";
 import { useLiveTranscript } from "@/hooks/use-live";
 import { useElapsed } from "@/hooks/use-ticker";
-import { formatDuration, spotWord } from "@/lib/format";
+import { formatDuration, spotTitle } from "@/lib/format";
 import type { LiveCall } from "@/lib/live/types";
 import type { BusinessType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -14,8 +14,6 @@ export function LiveDuration({ since }: { since: number }) {
   const seconds = useElapsed(since);
   return <span className="tabular-nums">{formatDuration(seconds)}</span>;
 }
-
-const spotName = (type: BusinessType, spotId: string) => `${spotId.startsWith("P") ? "Patio table" : spotWord(type)} ${spotId.replace(/^[A-Z]/, "")}`;
 
 /** A call that is happening now. Opens the live transcript. */
 export function CallCard({ call, type, onOpen, compact }: { call: LiveCall; type: BusinessType; onOpen: () => void; compact?: boolean }) {
@@ -51,7 +49,7 @@ export function CallCard({ call, type, onOpen, compact }: { call: LiveCall; type
       {(call.hold || call.booked) && (
         <span className={cn("mt-3 inline-flex items-center gap-1.5 self-start rounded-full px-2 py-0.5 text-xs font-medium", call.booked ? "bg-ok-soft text-ok-ink" : "bg-live-soft text-live-ink")}>
           {call.booked ? <CalendarCheck className="size-3" aria-hidden /> : <Search className="size-3" aria-hidden />}
-          {call.booked ? `Booked ${spotName(type, call.booked.spotId)}` : `Checking ${spotName(type, call.hold!.spotId)}`}
+          {call.booked ? `Booked ${spotTitle(type, call.booked)}` : `Checking ${spotTitle(type, call.hold!) || "for space"}`}
         </span>
       )}
     </button>

@@ -60,6 +60,7 @@ export const languageName: Record<Language, string> = { en: "English", es: "Span
 
 export const outcomeLabel: Record<Outcome, string> = {
   booked: "Booked",
+  ordered: "Order taken",
   info: "Answered",
   transferred: "Transferred",
   saved: "Missed call saved",
@@ -67,12 +68,19 @@ export const outcomeLabel: Record<Outcome, string> = {
 };
 
 export const spotWord = (type: BusinessType) => (type === "motel" ? "Room" : "Table");
+/** "Table 7", "Patio table 2" in the demo, or the owner's own name for it. "" when none is given yet. */
+export function spotTitle(type: BusinessType, b: { spotId: string; spotLabel?: string }): string {
+  if (b.spotLabel !== undefined) return b.spotLabel && `${spotWord(type)} ${b.spotLabel}`;
+  return `${b.spotId.startsWith("P") ? "Patio table" : spotWord(type)} ${b.spotId.replace(/^[A-Z]/, "")}`;
+}
+
+export const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "8:00 PM" for a table, "Tonight, 2 nights" for a room. */
 export function formatBookingWhen(b: Booking, type: BusinessType): string {
   if (type === "restaurant") return formatClock(b.start);
-  const from = b.start === 0 ? "Tonight" : formatDay(b.start);
+  const from = b.start === 0 ? "Tonight" : b.start < 0 ? `Since ${formatDay(b.start, { weekday: false })}` : formatDay(b.start);
   return `${from}, ${plural(b.end - b.start, "night")}`;
 }
 

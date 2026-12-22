@@ -20,7 +20,7 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:t
 thead th{border-top:0;font-size:.85rem;color:var(--soft);font-weight:600;white-space:nowrap}.nowrap{white-space:nowrap}.wide{min-width:16rem}
 .num{text-align:right;font-variant-numeric:tabular-nums}tr.cancelled td{opacity:.6}.inline{display:inline;margin-left:.6rem}
 .tag{display:inline-block;padding:.05rem .55rem;border-radius:4px;font-size:.88rem;background:var(--info);white-space:nowrap}
-.tag.booked{background:var(--ok)}.tag.dropped{background:var(--warnbg)}
+.tag.booked,.tag.ordered{background:var(--ok)}.tag.dropped{background:var(--warnbg)}
 .summary{font-size:1.15rem;max-width:46rem}.problem{background:var(--warnbg);padding:.5rem .8rem;border-radius:6px;overflow-wrap:anywhere}
 audio{width:100%;max-width:46rem}.split{display:grid;grid-template-columns:minmax(0,1fr) 17rem;gap:2.5rem}
 .line{max-width:42rem;margin:.6rem 0;padding:.5rem .8rem;border-radius:8px;background:var(--card);border:1px solid var(--line)}

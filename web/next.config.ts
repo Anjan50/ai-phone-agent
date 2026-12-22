@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Set in web/Dockerfile: a small copy that runs without node_modules.
+  output: process.env.STANDALONE ? "standalone" : undefined,
   cacheComponents: true,
   partialPrefetching: true,
   // The Python backend, reached through this app's own address so its sign-in cookie just works.

@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { useBusiness } from "@/components/app/business-context";
 import { PageHeader } from "@/components/app/page-header";
-import { PreviewGate, PreviewNotice } from "@/components/app/preview-notice";
+import { PreviewGate } from "@/components/app/preview-notice";
 import { TranscriptBubble } from "@/components/calls/transcript";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSettings } from "@/hooks/use-data";
+import { RealTest } from "./real-test";
+import { suggestions } from "./suggestions";
 import type { Settings } from "@/lib/types";
 
 interface Turn { question: string; answer: string; topic: string | null }
@@ -30,14 +32,14 @@ function answer(question: string, settings: Settings): Omit<Turn, "question"> {
     : { answer: "I don't have that information. I can take a message or put you through to someone who knows.", topic: null };
 }
 
-const suggestions = {
-  restaurant: ["Where can we park?", "Can I bring my dogs?", "Is anything safe for allergies?", "Do you have live music?"],
-  motel: ["What time is check-in?", "Do you allow pets?", "Is breakfast included?", "Do you have a gym?"],
-};
-
 export default function TestCallScreen() {
   const { business } = useBusiness();
-  const query = useSettings(business.id);
+  return business.demo ? <DemoTest /> : <RealTest key={business.id} />;
+}
+
+function DemoTest() {
+  const { business } = useBusiness();
+  const query = useSettings(business);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -53,7 +55,6 @@ export default function TestCallScreen() {
   return (
     <>
       <PageHeader title="Test your assistant" description="Ask what your callers ask, before any real caller does." />
-      <PreviewNotice id="test-call" />
       <PreviewGate query={query} what="Your assistant">
         <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
           <section className="flex min-h-[30rem] flex-col rounded-2xl border bg-card shadow-soft" aria-label="Test conversation">
@@ -83,7 +84,7 @@ export default function TestCallScreen() {
           </section>
           <aside className="space-y-4">
             <div className="rounded-2xl border bg-card p-5 shadow-soft">
-              <h2 className="text-sm font-semibold">How this preview answers</h2>
+              <h2 className="text-sm font-semibold">How the demo answers</h2>
               <p className="mt-1 text-sm text-muted-foreground">It matches your words to the topics in Settings and reads back what you wrote there. The real assistant will understand full sentences and answer in its own words.</p>
             </div>
             <div className="rounded-2xl border bg-card p-5 shadow-soft">

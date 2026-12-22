@@ -6,7 +6,7 @@ import type { LiveCall, LiveHold, LiveLine } from "@/lib/live/types";
 
 const NONE: never[] = [];
 
-/** Calls in progress for the business on screen. Fed by liveSource in src/lib/live/store.ts. */
+/** Calls in progress for the business on screen. Fed by components/app/live-provider.tsx. */
 export function useLiveCalls(): LiveCall[] {
   return useSyncExternalStore(liveStore.subscribe, liveStore.getCalls, () => NONE);
 }

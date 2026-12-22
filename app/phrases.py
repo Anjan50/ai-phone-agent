@@ -1,8 +1,8 @@
 """Every fixed line the system speaks or texts, in English and Spanish."""
 from datetime import date
 
-from .business import spoken_time
-from .db import Booking, Business
+from .business import money, spoken_time
+from .db import Booking, Business, Order
 
 PHRASES = {
     "filler": {"en": "One moment, please.", "es": "Un momento, por favor."},
@@ -74,6 +74,20 @@ def booking_text(business_type: str, k: Booking, lang: str) -> str:
     if k.special_requests:
         parts.append(("petición: " if lang == "es" else "request: ") + k.special_requests)
     return ", ".join(parts)
+
+
+def order_text(o: Order, lang: str) -> str:
+    items = ", ".join(f"{x['qty']} {x['name']}" + (f" ({x['note']})" if x["note"] else "") for x in o.items)
+    total, at = money(sum(x["qty"] * x["price"] for x in o.items)), spoken_time(o.time)
+    if lang == "es":
+        return f"{items}, total {total} más impuestos, para recoger a las {at}, a nombre de {o.name}, se paga al recoger"
+    return f"{items}, total {total} plus tax, pickup at {at}, under {o.name}, paid at pickup"
+
+
+def order_sms(b: Business, o: Order, lang: str) -> str:
+    if lang == "es":
+        return f"{b.name}: pedido {o.number}. {order_text(o, lang)}. ¿Cambios? Llame al {b.phone_number}."
+    return f"{b.name}: order {o.number}. {order_text(o, lang)}. Changes? Call {b.phone_number}."
 
 
 def confirmation_sms(b: Business, k: Booking, lang: str) -> str:

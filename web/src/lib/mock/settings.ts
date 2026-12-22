@@ -13,6 +13,10 @@ export const voices = [
 
 export const timezones = ["America/Phoenix", "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York"];
 
+const tables = (n: number) => Array.from({ length: n }, (_, i) => ({ name: String(i + 1), seats: i < 4 ? 2 : 4, kind: "" }));
+const rooms = Array.from({ length: 16 }, (_, i) => ({ name: String(101 + i), seats: i % 3 === 2 ? 4 : 2, kind: ["Queen", "King", "Two queens"][i % 3] }));
+const menu = [{ name: "Carne asada plate", price: 18 }, { name: "Street tacos", price: 4 }, { name: "Vegan burrito", price: 13 }];
+
 export const settings: Settings[] = [
   {
     businessId: "casa-verde",
@@ -25,9 +29,11 @@ export const settings: Settings[] = [
       { id: "k4", title: "Large groups", detail: "Parties of 9 or more and all catering go to the manager. Transfer the call." },
       { id: "k5", title: "Dogs", detail: "Welcome on the patio only. Service animals anywhere." },
     ],
+    voices,
     voice: { voiceId: "marisol", defaultLanguage: "en", spanish: true },
-    handling: { mode: "staff-first", ringDelay: 15, transferNumber: "+1 (520) 555-0100", maxMinutes: 8 },
-    disclosure: { recordCalls: true, recordingNotice: true, aiDisclosure: true },
+    handling: { mode: "staff-first", ringDelay: 15, transferNumber: "+1 (520) 555-0100", notifyNumber: "", maxMinutes: 8 },
+    disclosure: { recordCalls: true, recordingNotice: true, aiDisclosure: true, keepDays: 0 },
+    spots: tables(14), offers: [], menu,
   },
   {
     businessId: "desert-rose",
@@ -40,17 +46,21 @@ export const settings: Settings[] = [
       { id: "k4", title: "Breakfast and pool", detail: "Coffee and pastries in the lobby 6 to 9:30 AM. Heated pool open until 10 PM." },
       { id: "k5", title: "Refunds and weekly rates", detail: "Staff only. Transfer the call or take a message." },
     ],
+    voices,
     voice: { voiceId: "dana", defaultLanguage: "en", spanish: true },
-    handling: { mode: "always-ai", ringDelay: 0, transferNumber: "+1 (520) 555-0101", maxMinutes: 10 },
-    disclosure: { recordCalls: true, recordingNotice: true, aiDisclosure: true },
+    handling: { mode: "always-ai", ringDelay: 0, transferNumber: "+1 (520) 555-0101", notifyNumber: "", maxMinutes: 10 },
+    disclosure: { recordCalls: true, recordingNotice: true, aiDisclosure: true, keepDays: 0 },
+    spots: rooms, offers: [], menu: [],
   },
   {
     businessId: "blue-door",
     profile: { name: "Blue Door Café", type: "restaurant", address: "", timezone: "America/Phoenix", phone: "+1 (520) 555-0177" },
     hours: week("07:00", "15:00"),
     knowledge: [],
+    voices,
     voice: { voiceId: "marisol", defaultLanguage: "en", spanish: true },
-    handling: { mode: "staff-first", ringDelay: 15, transferNumber: "", maxMinutes: 8 },
-    disclosure: { recordCalls: true, recordingNotice: true, aiDisclosure: true },
+    handling: { mode: "staff-first", ringDelay: 15, transferNumber: "", notifyNumber: "", maxMinutes: 8 },
+    disclosure: { recordCalls: true, recordingNotice: true, aiDisclosure: true, keepDays: 0 },
+    spots: tables(5), offers: [], menu: [],
   },
 ];

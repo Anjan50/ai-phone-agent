@@ -32,10 +32,10 @@ export const previews: PreviewData[] = [
       ] },
     ],
     orders: [
-      { id: "118", name: "Marcus", phone: num(61), pickup: t(20, 5), stage: "new", payment: "link-sent", items: [{ qty: 2, name: "Carne asada plate", price: 18 }, { qty: 1, name: "Kids' quesadilla", note: "No onion", price: 8 }] },
-      { id: "117", name: "Aiko", phone: num(63), pickup: t(20), stage: "new", payment: "paid", items: [{ qty: 6, name: "Street tacos", note: "Corn tortillas", price: 4 }, { qty: 2, name: "Agua fresca", price: 4 }] },
-      { id: "116", name: "Devon", phone: num(64), pickup: t(19, 50), stage: "preparing", payment: "at-pickup", items: [{ qty: 1, name: "Grilled fish plate", note: "Gluten-free", price: 21 }] },
-      { id: "115", name: "Hannah", phone: num(66), pickup: t(19, 40), stage: "ready", payment: "paid", items: [{ qty: 3, name: "Vegan burrito", price: 13 }] },
+      { id: "118", number: "118", name: "Marcus", phone: num(61), pickup: t(20, 5), day: 0, stage: "new", items: [{ qty: 2, name: "Carne asada plate", price: 18 }, { qty: 1, name: "Kids' quesadilla", note: "No onion", price: 8 }] },
+      { id: "117", number: "117", name: "Aiko", phone: num(63), pickup: t(20), day: 0, stage: "new", items: [{ qty: 6, name: "Street tacos", note: "Corn tortillas", price: 4 }, { qty: 2, name: "Agua fresca", price: 4 }] },
+      { id: "116", number: "116", name: "Devon", phone: num(64), pickup: t(19, 50), day: 0, stage: "preparing", items: [{ qty: 1, name: "Grilled fish plate", note: "Gluten-free", price: 21 }] },
+      { id: "115", number: "115", name: "Hannah", phone: num(66), pickup: t(19, 40), day: 0, stage: "ready", items: [{ qty: 3, name: "Vegan burrito", price: 13 }] },
     ],
     offers: [
       { id: "o1", title: "Add a dessert", when: "On phone orders over $25", says: "Would you like to add our churros for the table?", price: 9, on: true },

@@ -1,6 +1,6 @@
 # Running it on AWS
 
-One small server in Ohio (`us-east-2`) runs the app, its PostgreSQL database and automatic HTTPS. Everything is described
+One small server in Ohio (`us-east-2`) runs the backend, the owner app, a PostgreSQL database and automatic HTTPS. Everything is described
 in `deploy/stack.yaml` and driven by `deploy/deploy.py`, which needs Python with `boto3` and an AWS sign-in.
 
 **Cost:** about $18 a month at list price (server $12, public address $4, disk $2), plus Claude, Polly and Transcribe
@@ -21,8 +21,13 @@ python deploy/deploy.py status
 dashboard password is the `ADMIN_PASSWORD` line of the encrypted parameter `/phone-agent/env`, in Systems Manager →
 Parameter Store.
 
-The address starts as `https://<ip>.sslip.io`, a free public name service. Before real customers rely on it, point your own
-domain at the server's address, then `set DOMAIN=agent.example.com` and `release`.
+There are two addresses, and `status` prints both:
+
+- **Owner app:** `https://<ip>.sslip.io`. Twilio uses this one too.
+- **Your dashboard:** the same with `desk.` in front.
+
+sslip.io is a free public name service. Before real customers rely on it, point your own domain at the server: both
+`agent.example.com` and `desk.agent.example.com`. Then `set DOMAIN=agent.example.com` and `release`.
 
 ## Turn on the real AI
 
@@ -89,7 +94,8 @@ After changing a table in `app/db.py`, create a migration against a PostgreSQL d
   ```
 
 - **Alerts** by email: server down, app error, or no backup for 3 hours.
-- **Recordings** are deleted after 90 days (`RecordingDays` in the stack). Transcripts and bookings are kept until you delete them.
+- **Recordings and transcripts** are kept as long as each business chooses in its settings. The default is until someone
+  deletes them. A restored backup can bring back transcripts deleted since; recordings are not in the backups.
 - **One server:** if it fails, calls to the AI fail until it's back. Staff-first forwarding keeps the business reachable.
   A second server or RDS is the next step when several businesses depend on this.
 - The server can't be terminated by accident. To remove everything, turn off its termination protection, delete the

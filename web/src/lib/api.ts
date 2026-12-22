@@ -1,13 +1,12 @@
 /**
- * Sample data for the demo. Every screen still marked `demo` in lib/screens.ts reads from here only.
- * To connect one, add its real calls to backend.ts, as Follow-ups does.
+ * Sample data for the demo. hooks/use-data.ts asks here for a made-up business, and backend.ts for a real one.
  */
 import { businesses } from "./mock/businesses";
 import { db, mockControls } from "./mock/db";
 import { followUps } from "./mock/follow-ups";
 import { floorPlans } from "./mock/floor-plans";
-import type { FollowUp } from "./backend";
-import type { PreviewData } from "./preview-types";
+import type { FollowUp, SettingsPatch } from "./backend";
+import type { Insights, PreviewData } from "./preview-types";
 import type { Booking, Business, Call, FloorPlan, Settings } from "./types";
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -36,13 +35,24 @@ export const fetchSettings = (businessId: string): Promise<Settings> =>
     return structuredClone(found);
   });
 
-export const saveSettings = (next: Settings): Promise<Settings> =>
+export const saveSettings = (businessId: string, patch: SettingsPatch): Promise<Settings> =>
   respond(() => {
-    db.settings = db.settings.map((s) => (s.businessId === next.businessId ? structuredClone(next) : s));
-    return next;
+    db.settings = db.settings.map((s) => (s.businessId === businessId ? structuredClone({ ...s, ...patch }) : s));
+    return structuredClone(db.settings.find((s) => s.businessId === businessId)!);
   });
 
-/** Data for the features that are screens only so far. Split into real endpoints as each one is built. */
+export const fetchInsights = (business: Business): Promise<Insights> =>
+  respond(() => {
+    const calls = db.calls.filter((c) => c.businessId === business.id);
+    const booked = db.bookings.filter((b) => b.businessId === business.id && b.callId);
+    const { busy, gaps } = db.previews.find((p) => p.businessId === business.id)!;
+    return {
+      busy, gaps, calls: calls.length, saved: calls.filter((c) => c.rescued).length, seconds: calls.reduce((n, c) => n + c.durationSec, 0),
+      units: booked.reduce((n, b) => n + (business.type === "motel" ? b.end - b.start : b.size), 0),
+    };
+  });
+
+/** Guests, texts, orders, offers and questions of a made-up business. */
 export const fetchPreview = (businessId: string): Promise<PreviewData> =>
   respond(() => {
     const found = db.previews.find((p) => p.businessId === businessId);
@@ -50,7 +60,7 @@ export const fetchPreview = (businessId: string): Promise<PreviewData> =>
     return found;
   });
 
-/** Stub: keeps a change to a preview feature until the page is reloaded. */
+/** Keeps a change until the page is reloaded. */
 export function savePreview(next: PreviewData): void {
   db.previews = db.previews.map((p) => (p.businessId === next.businessId ? next : p));
 }
@@ -69,16 +79,3 @@ export const fetchCall = (id: string): Promise<Call> =>
     if (!found) throw new Error("No such call");
     return found;
   });
-
-/** Stub: tell the assistant a fact while it is on a call. */
-export async function sendAssist(callId: string, text: string): Promise<{ ok: true }> {
-  await pause(300);
-  console.info(`[stub] assist for ${callId}: ${text}`);
-  return { ok: true };
-}
-
-/** Stub: play a short sample of a voice. Resolves when the sample would have finished. */
-export async function previewVoice(voiceId: string): Promise<void> {
-  console.info(`[stub] preview voice ${voiceId}`);
-  await pause(2400);
-}

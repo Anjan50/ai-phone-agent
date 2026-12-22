@@ -15,7 +15,7 @@
     <td class="nowrap">{{ k.guest_name }}<small>{{ k.phone|phone }}</small></td>
     <td class="wide">{% if k.business.type == "restaurant" %}Party of {{ k.party_size_or_nights }}{% else %}{{ k.party_size_or_nights }} night{{ "s" if k.party_size_or_nights != 1 }}{% if k.room_type %}, {{ k.room_type }}{% endif %}{% if k.guests %}, {{ k.guests }} guest{{ "s" if k.guests != 1 }}{% endif %}{% endif %}{% if k.special_requests %}<small>{{ k.special_requests }}</small>{% endif %}</td>
     <td data-label="Status">{{ k.status|capitalize }}</td><td data-label="Text sent"><small>{{ k.sms_status or "—" }}</small></td>
-    <td class="nowrap"><a href="/calls/{{ k.call_id }}">Call</a>
+    <td class="nowrap">{% if k.call_id %}<a href="/calls/{{ k.call_id }}">Call</a>{% else %}<small>Added by staff</small>{% endif %}
       <form class="inline" method="post" action="/bookings/{{ k.id }}/status"><input type="hidden" name="status" value="{{ 'cancelled' if k.status == 'confirmed' else 'confirmed' }}"><button class="link">{{ "Cancel" if k.status == "confirmed" else "Restore" }}</button></form></td>
   </tr>{% endfor %}</tbody>
 </table></div>

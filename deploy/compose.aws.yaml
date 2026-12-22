@@ -3,5 +3,6 @@ x-logs: &logs
   logging: {driver: awslogs, options: {awslogs-group: "${LOG_GROUP}", awslogs-region: "${LOG_REGION}", tag: "{{.Name}}", mode: non-blocking}}
 services:
   app: *logs
+  web: *logs
   db: *logs
   caddy: *logs

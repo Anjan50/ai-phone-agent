@@ -242,7 +242,7 @@ export function createMockSource(): LiveSource {
   }
 
   return {
-    subscribe(businessId, onEvent) {
+    subscribe({ id: businessId }, onEvent) {
       const session = { emit: onEvent, timers: new Set<ReturnType<typeof setTimeout>>(), round: 0, side: 0, active: 0 };
       sessions.set(businessId, session);
       startRound(businessId, 2600);

@@ -6,6 +6,7 @@ import { useHydrated, useStored } from "@/hooks/use-browser";
 import { useDemoBusinesses, useMe } from "@/hooks/use-data";
 import { useIsDemo } from "@/hooks/use-session";
 import { SignInNeeded } from "@/lib/backend";
+import { setClock } from "@/lib/clock";
 import type { Business } from "@/lib/types";
 
 interface Value {
@@ -47,7 +48,9 @@ export function BusinessProvider({ children, fallback }: {
 
   const value = useMemo(() => {
     if (!list?.length || !person || signedOut) return null;
-    return { business: list.find((b) => b.id === storedId) ?? list[0], businesses: list, choose: setStoredId, person };
+    const business = list.find((b) => b.id === storedId) ?? list[0];
+    setClock(business.demo ? null : business.timezone); // before any screen works out "today"
+    return { business, businesses: list, choose: setStoredId, person };
   }, [list, person, signedOut, storedId, setStoredId]);
 
   if (!value) {

@@ -1,4 +1,4 @@
-import { CalendarCheck, Info, PhoneForwarded, PhoneIncoming, PhoneOff } from "lucide-react";
+import { CalendarCheck, Info, PhoneForwarded, PhoneIncoming, PhoneOff, ShoppingBag } from "lucide-react";
 import { statusLabel } from "@/lib/floor";
 import { languageName, outcomeLabel } from "@/lib/format";
 import type { Language, Outcome, SpotStatus } from "@/lib/types";
@@ -8,6 +8,7 @@ const chip = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs fo
 
 const outcomeStyle: Record<Outcome, { className: string; Icon: typeof Info }> = {
   booked: { className: "bg-ok-soft text-ok-ink", Icon: CalendarCheck },
+  ordered: { className: "bg-ok-soft text-ok-ink", Icon: ShoppingBag },
   info: { className: "bg-muted text-foreground/80", Icon: Info },
   transferred: { className: "bg-pending-soft text-pending-ink", Icon: PhoneForwarded },
   saved: { className: "bg-brand-soft text-brand-ink", Icon: PhoneIncoming },
@@ -24,6 +25,9 @@ export function OutcomeChip({ outcome, className }: { outcome: Outcome; classNam
     </span>
   );
 }
+
+/** Marks something made while testing, so it isn't taken for a real caller's. */
+export const TestChip = () => <span className={cn(chip, "bg-muted text-muted-foreground")}>Test</span>;
 
 const statusStyle: Record<SpotStatus, string> = {
   free: "bg-muted text-muted-foreground",

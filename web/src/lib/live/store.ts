@@ -2,8 +2,8 @@ import type { Booking } from "../types";
 import { createMockSource } from "./mock-source";
 import type { LiveCall, LiveEvent, LiveHold, LiveLine, LiveSource } from "./types";
 
-/** Swap this one line for a WebSocket or SSE source to go live. */
-export const liveSource: LiveSource = createMockSource();
+/** The made-up calls behind the demo. */
+export const demoSource: LiveSource = createMockSource();
 
 export interface LastBooking {
   booking: Booking;
@@ -35,6 +35,11 @@ export const liveStore = {
       case "call.started":
         calls = [...calls, e.call];
         transcripts = { ...transcripts, [e.call.id]: [] };
+        break;
+      case "call.updated":
+        calls = calls.map((c) => (c.id === e.call.id ? e.call : c));
+        holds = [...holds.filter((h) => h.callId !== e.call.id), ...(e.call.hold ? [e.call.hold] : [])];
+        transcripts = { ...transcripts, [e.call.id]: e.lines };
         break;
       case "transcript.delta": {
         const lines = transcripts[e.callId] ?? [];

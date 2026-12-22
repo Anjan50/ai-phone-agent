@@ -1,36 +1,20 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Owner app
 
-## Getting Started
+The Next.js app that restaurant and motel owners use. [The main README](../README.md) says what it does and how to add
+an owner.
 
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```powershell
+npm install
+npm run dev -- --port 3100
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+It needs the backend on port 8000. If that runs elsewhere, set `BACKEND_URL` when you start or build this app: requests to
+`/api` are passed on to it. **See a demo** on the front page works without a backend.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- `src/app/(app)`: one folder per screen. `src/app/(legal)`: privacy and terms.
+- `src/lib/backend.ts` talks to the real backend, and `src/lib/api.ts` serves the demo's sample data. `src/hooks/use-data.ts`
+  picks between them.
+- `src/lib/live`: live calls, real or made up.
+- `src/lib/brand.ts`: the product's name, and the company details for the legal pages.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Check with `npm run lint` and `npm run build`. `Dockerfile` is what the server builds.

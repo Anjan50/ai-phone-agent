@@ -1,0 +1,13 @@
+# Owners and phone calls. The Python app gets only what it must; everything else is the owner app.
+{$DOMAIN} {
+	encode
+	@backend path /api/* /twilio/* /healthz
+	reverse_proxy @backend app:8000
+	reverse_proxy web:3000
+}
+
+# The dashboard of whoever runs the service.
+desk.{$DOMAIN} {
+	encode
+	reverse_proxy app:8000
+}

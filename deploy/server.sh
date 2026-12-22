@@ -15,15 +15,18 @@ aws s3 sync --no-progress --delete "s3://$BUCKET/businesses" "$new/businesses/pr
 dc() { (cd "$1" && shift && LOG_GROUP="/$STACK" LOG_REGION="$REGION" docker compose -p phone-agent -f compose.yaml -f deploy/compose.aws.yaml "$@"); }
 health() { dc "$1" exec -T app python -c "import json,urllib.request as u; print(json.load(u.urlopen('http://127.0.0.1:8000/healthz',timeout=5))['live_calls'])" 2>/dev/null; }
 
+# One at a time: building both together can run a small server out of memory.
 dc "$new" build --quiet app
+dc "$new" build --quiet web
 if [ -n "$old" ]; then
   for _ in $(seq 72); do n=$(health "$old" || echo 0); [ "${n:-0}" = 0 ] && break; echo "waiting for $n live call(s)"; sleep 5; done
 fi
+web_ok() { dc "$1" exec -T web node -e "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" 2>/dev/null; }
 dc "$new" up -d --quiet-pull
-for i in $(seq 40); do health "$new" >/dev/null && break; sleep 3; done
-if ! health "$new" >/dev/null; then
+for i in $(seq 40); do health "$new" >/dev/null && web_ok "$new" && break; sleep 3; done
+if ! health "$new" >/dev/null || ! web_ok "$new"; then
   echo "NEW RELEASE IS NOT HEALTHY"; dc "$new" ps || true
-  if [ -n "$old" ]; then echo "going back"; dc "$old" build --quiet app; dc "$old" up -d; fi
+  if [ -n "$old" ]; then echo "going back"; dc "$old" build --quiet; dc "$old" up -d; fi
   exit 1
 fi
 ln -sfn "$new" current

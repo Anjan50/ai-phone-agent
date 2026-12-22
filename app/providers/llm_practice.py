@@ -38,6 +38,9 @@ _SAY = {
     "room": ("Which room would you like: {rooms}?", "¿Qué habitación prefiere: {rooms}?"),
     "name": ("What name should I put it under?", "¿A nombre de quién?"),
     "more": ("Anything else I can help with?", "¿Algo más en que le pueda ayudar?"),
+    "items": ("What would you like to order?", "¿Qué le gustaría pedir?"),
+    "pickup": ("What time will you pick it up?", "¿A qué hora lo recoge?"),
+    "order_name": ("What name should I put it under?", "¿A nombre de quién?"),
     "change": ("What should I change?", "¿Qué desea cambiar?"),
     "offer": ("I don't have that information. Should I connect you to staff, or take a message?",
               "No tengo esa información. ¿Le comunico con el personal o prefiere dejar un mensaje?"),
@@ -129,6 +132,7 @@ class _Turn:
         self.today = date.fromisoformat(re.search(r"\d{4}-\d\d-\d\d", context)[0])
         self.motel = "number of nights" in context
         self.has_caller_id = "Caller ID: available" in context
+        self.menu = re.findall(r"^- (.+) \$[\d.]+$", system.partition("\nPICKUP MENU\n")[2], re.M)
         self.rooms = re.findall(r"^\s*- ([^,\n]*room)\b.*\$", self.facts, re.M | re.I) if self.motel else []
 
     def say(self, key: str) -> str:
@@ -161,10 +165,13 @@ class _Turn:
                      r"queja|reembolso|alguien)\b", t) or asked == "offer" and re.search(_YES, t):
             return self.say("transfer"), ("transfer_to_human", {"reason": said[:200]})
         if asked == "confirm" and re.search(_YES, t) and not re.search(r"\bno\b", t):
-            return "", ("confirm_booking", {})
+            return "", ("confirm_order" if self.state.pop("ordering", False) else "confirm_booking", {})
         if asked in ("more", "offer", "") and re.search(_NO, t) and not self._wants_booking(t):
             return self.say("bye"), ("end_call", {})
 
+        if self.menu and (asked in ("items", "pickup", "order_name") or not self._wants_booking(t) and re.search(
+                r"\b(order|pick ?up|takeout|take out|to go|pedido|pedir|ordenar|para llevar)\b", t)):
+            return self._order(said, t, asked)
         before = dict(self.slots)
         question = "?" in t or re.match(r"(what|when|where|how|do|is|are|can i bring|qué|cuándo|dónde|cuánto|tienen|hay)\b", t)
         if question and not self._wants_booking(t):
@@ -178,6 +185,24 @@ class _Turn:
                 return self.ask("change")
             return self._next_step()
         return self.ask("help") if len(t.split()) < 3 else self._answer(t, asked)
+
+    def _order(self, said: str, t: str, asked: str) -> tuple[str, tuple | None]:
+        if asked not in ("items", "pickup", "order_name"):
+            self.slots.clear()
+        s, found = self.slots, []
+        for name in self.menu:
+            one = re.escape(name.lower().removesuffix("s"))
+            if m := re.search(rf"(?:\b{_NUM} )?\b{one}s?\b", t):
+                found.append({"name": name, "quantity": _number(m[1]) if m[1] else 1})
+        s["items"] = found or s.get("items")
+        if when := _find_time(t, asked == "pickup"):
+            s["time"] = when
+        if asked == "order_name":
+            s["name"] = self._name(said)
+        for slot, question in (("items", "items"), ("time", "pickup"), ("name", "order_name")):
+            if not s.get(slot):
+                return self.ask(question)
+        return "", ("propose_order", {"name": s["name"], "items": s["items"], "pickup_time": s["time"]})
 
     @staticmethod
     def _sort_message(t: str) -> dict:
@@ -228,7 +253,7 @@ class _Turn:
         args |= {"guests": s["guests"], "room_type": s.get("room", "")} if self.motel else {"time": s["time"]}
         return "", ("propose_booking", args)
 
-    def _answer(self, t: str, asked: str) -> tuple[str, None]:
+    def _answer(self, t: str, asked: str) -> tuple[str, tuple | None]:
         es = self.state["lang"] == "es"
         if re.search(r"\b(hours|open|close|closed|horario|abren|abiertos|cierran)\b", t):
             found = [("Horario: " if es else "Our hours are: ") + self.hours + "."]
@@ -244,13 +269,22 @@ class _Turn:
             best = max((n for n, _ in scored), default=0)
             found = [x for n, x in scored if best and n == best][:2]
         if not found:
-            return self.ask("offer")
+            return self.ask("offer")[0], ("note_question", {"question": t[:200]}) if len(t) >= 3 else None
         # If they asked mid-booking, answer and pick the booking up again.
         follow = asked if asked in _SAY and asked not in ("offer", "help") else "more"
         return self.ask(follow, " ".join(found))
 
     def after_tool(self, result) -> tuple[str, tuple | None]:
         es, text = self.state["lang"] == "es", result.content
+        if text.startswith("Order checked"):
+            self.state.update(ask="confirm", ordering=True)
+            details = text.partition("ask if it's right: ")[2].rstrip(".")
+            return (f"Le repito: {details}. ¿Es correcto?" if es else f"Let me read that back: {details}. Is that right?"), None
+        if text.startswith("Saved: order"):
+            return self.ask("more", "Su pedido está listo para la cocina." if es else "Your order is in.")
+        if text.startswith(("Too soon", "Closed at that time. Check HOURS and suggest another time today")):
+            self.slots.pop("time", None)
+            return self.ask("pickup", "Lo siento, a esa hora no es posible." if es else "I'm sorry, that time doesn't work.")
         if text.startswith("Available"):
             details = text.partition("ask if it's right: ")[2].split(". No phone")[0].rstrip(".")
             self.state["ask"] = "confirm"

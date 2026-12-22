@@ -18,10 +18,10 @@ export function scrubLabel(kind: FloorPlan["kind"], value: number): string {
  * Drag across the day (tables) or the next two weeks (rooms) and the map follows.
  * The bars behind the track show how full the place is at each step.
  */
-export function TimeScrubber({ plan, bookings, value, onChange, now, className }: {
-  plan: FloorPlan; bookings: Booking[]; value: number; onChange: (value: number) => void; now: number; className?: string;
+export function TimeScrubber({ plan, bookings, value, onChange, now, title, className }: {
+  plan: FloorPlan; bookings: Booking[]; value: number; onChange: (value: number) => void; now: number | null; title?: string; className?: string;
 }) {
-  const { min, max, step } = scrubRange(plan.kind);
+  const { min, max, step } = scrubRange(plan);
   const restaurant = plan.kind === "restaurant";
   const steps = useMemo(() => Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => min + i * step), [min, max, step]);
   const fill = useMemo(() => {
@@ -31,13 +31,13 @@ export function TimeScrubber({ plan, bookings, value, onChange, now, className }
   const ticks = restaurant ? steps.filter((t) => t % 120 === 60) : steps.filter((t) => t % 2 === 0);
   const pct = (t: number) => ((t - min) / (max - min)) * 100;
   const clamp = (t: number) => Math.min(max, Math.max(min, t));
-  const nowValue = clamp(now);
+  const nowValue = now === null ? null : clamp(now);
 
   return (
     <div className={cn("rounded-2xl border bg-card p-4 shadow-soft", className)}>
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-muted-foreground">
-          Showing <span className="text-base font-semibold text-foreground tabular-nums">{scrubLabel(plan.kind, value)}</span>
+          Showing <span className="text-base font-semibold text-foreground tabular-nums">{title ?? scrubLabel(plan.kind, value)}</span>
         </p>
         <Button variant="outline" size="icon-sm" onClick={() => onChange(clamp(value - step))} disabled={value <= min}>
           <ChevronLeft aria-hidden />
@@ -47,9 +47,11 @@ export function TimeScrubber({ plan, bookings, value, onChange, now, className }
           <ChevronRight aria-hidden />
           <span className="sr-only">{restaurant ? "15 minutes later" : "Next night"}</span>
         </Button>
-        <Button variant="outline" size="sm" onClick={() => onChange(nowValue)} disabled={value === nowValue}>
-          {restaurant ? "Now" : "Tonight"}
-        </Button>
+        {nowValue !== null && (
+          <Button variant="outline" size="sm" onClick={() => onChange(nowValue)} disabled={value === nowValue}>
+            {restaurant ? "Now" : "Tonight"}
+          </Button>
+        )}
       </div>
 
       <div className="relative mt-3 px-2.5">

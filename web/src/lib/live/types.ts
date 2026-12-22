@@ -1,4 +1,4 @@
-import type { Booking, Call, Language } from "../types";
+import type { Booking, Business, Call, Language } from "../types";
 
 export interface LiveLine {
   id: string;
@@ -15,6 +15,9 @@ export interface LiveHold {
   spotId: string;
   start: number;
   end: number;
+  /** As on Booking. */
+  day?: number;
+  spotLabel?: string;
 }
 
 export interface LiveCall {
@@ -26,22 +29,24 @@ export interface LiveCall {
   startedAt: number;
   hold?: LiveHold;
   booked?: Booking;
+  test?: boolean;
 }
 
 /** What the server pushes while calls are in progress. */
 export type LiveEvent =
   | { type: "call.started"; call: LiveCall }
+  /** A call as it stands now, replacing what was known about it. */
+  | { type: "call.updated"; call: LiveCall; lines: LiveLine[] }
   | { type: "transcript.delta"; callId: string; line: LiveLine }
   | { type: "spot.held"; hold: LiveHold }
   | { type: "booking.created"; callId: string; booking: Booking; message: string }
-  | { type: "call.ended"; callId: string; record: Call };
+  | { type: "call.ended"; callId: string; record?: Call };
 
 /**
- * Where live events come from. The sample stream in mock-source.ts implements this today;
- * a WebSocket or SSE client implementing the same two methods replaces it.
+ * Where live events come from: the sample stream in mock-source.ts for the demo, and real-source.ts otherwise.
  */
 export interface LiveSource {
-  subscribe(businessId: string, onEvent: (e: LiveEvent) => void): () => void;
+  subscribe(business: Business, onEvent: (e: LiveEvent) => void): () => void;
   /** Demo only: start a sample call now. */
   playSample?(businessId: string): void;
 }

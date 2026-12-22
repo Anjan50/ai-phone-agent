@@ -203,6 +203,8 @@ export default function LandingPage() {
           <a href="#how" className="hover:text-foreground">How it works</a>
           <a href="#pricing" className="hover:text-foreground">Pricing</a>
           <Link href="/login" className="hover:text-foreground">Sign in</Link>
+          <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
+          <Link href="/terms" className="hover:text-foreground">Terms</Link>
           <Link href="/components" className="hover:text-foreground">Component gallery</Link>
         </nav>
         <p>The assistant always tells callers it is an AI.</p>

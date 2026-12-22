@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import (JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Table, Text,
-                        TypeDecorator, UniqueConstraint, create_engine, inspect, text)
+                        TypeDecorator, UniqueConstraint, create_engine, inspect, text, true, false)
 from sqlalchemy.schema import CreateColumn
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
@@ -62,6 +62,15 @@ class Business(Base):
     hours: Mapped[dict] = mapped_column(default=dict)
     booking: Mapped[dict] = mapped_column(default=dict)
     knowledge: Mapped[str] = mapped_column(Text, default="")
+    # Set in the owner app. The server defaults fill in rows from before these columns existed.
+    spanish: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    record_calls: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    max_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0: the server's limit
+    keep_days: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # 0: keep recordings for good
+    spots: Mapped[list] = mapped_column(default=list, server_default="[]")  # tables or rooms: name, seats, kind
+    offers: Mapped[list] = mapped_column(default=list, server_default="[]")
+    menu: Mapped[list] = mapped_column(default=list, server_default="[]")  # pickup menu: name, price
+    edited_at: Mapped[datetime | None]  # changed in the app, so loading the YAML file won't overwrite it
 
 
 user_businesses = Table(
@@ -94,7 +103,7 @@ class Call(Base):
     started_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
     ended_at: Mapped[datetime | None]
     language: Mapped[str] = mapped_column(String(5), default="en")
-    outcome: Mapped[str | None] = mapped_column(String(20))  # booked | info | transferred | dropped
+    outcome: Mapped[str | None] = mapped_column(String(20))  # booked | ordered | info | transferred | dropped
     recording_url: Mapped[str] = mapped_column(String(500), default="")
     transcript: Mapped[list] = mapped_column(default=list)
     summary: Mapped[str] = mapped_column(Text, default="")
@@ -108,6 +117,7 @@ class Call(Base):
     flagged: Mapped[bool] = mapped_column(Boolean, default=False)
     simulated: Mapped[bool] = mapped_column(Boolean, default=False)
     error: Mapped[str] = mapped_column(Text, default="")
+    wiped: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # past keep_days: words removed
 
     business: Mapped[Business] = relationship(lazy="joined")
     bookings: Mapped[list["Booking"]] = relationship(back_populates="call", lazy="selectin")
@@ -118,7 +128,7 @@ class Booking(Base):
     __tablename__ = "bookings"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     business_id: Mapped[str] = mapped_column(ForeignKey("businesses.id"), index=True)
-    call_id: Mapped[str] = mapped_column(ForeignKey("calls.id"), index=True)
+    call_id: Mapped[str | None] = mapped_column(ForeignKey("calls.id"), index=True)  # none: added by staff
     guest_name: Mapped[str] = mapped_column(String(200))
     phone: Mapped[str] = mapped_column(String(20), default="")
     party_size_or_nights: Mapped[int] = mapped_column(Integer)
@@ -129,9 +139,10 @@ class Booking(Base):
     special_requests: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="confirmed")  # confirmed | cancelled
     sms_status: Mapped[str] = mapped_column(String(200), default="")
+    spot: Mapped[str] = mapped_column(String(40), default="", server_default="")  # table or room; "" if none given yet
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
-    call: Mapped[Call] = relationship(back_populates="bookings")
+    call: Mapped[Call | None] = relationship(back_populates="bookings")
     business: Mapped[Business] = relationship(lazy="joined")
 
 
@@ -161,6 +172,38 @@ class Caller(Base):
     name: Mapped[str] = mapped_column(String(200), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     last_seen: Mapped[datetime] = mapped_column(default=utcnow)
+    owner_notes: Mapped[str] = mapped_column(Text, default="", server_default="")
+    staff_first: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class Gap(Base):
+    """Something callers asked that the knowledge doesn't cover."""
+    __tablename__ = "gaps"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.id"), index=True)
+    question: Mapped[str] = mapped_column(String(200))
+    language: Mapped[str] = mapped_column(String(5), default="en")
+    asked: Mapped[int] = mapped_column(Integer, default=1)
+    last_asked: Mapped[datetime] = mapped_column(default=utcnow)
+    closed_at: Mapped[datetime | None]  # answered or dismissed by the owner
+
+
+class Order(Base):
+    """A pickup order taken by phone. Always paid at pickup."""
+    __tablename__ = "orders"
+    __table_args__ = (UniqueConstraint("business_id", "number"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    business_id: Mapped[str] = mapped_column(ForeignKey("businesses.id"), index=True)
+    call_id: Mapped[str | None] = mapped_column(ForeignKey("calls.id"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(100))
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    items: Mapped[list] = mapped_column(default=list)  # qty, name, note, price
+    date: Mapped[date] = mapped_column(Date)
+    time: Mapped[str] = mapped_column(String(5))
+    stage: Mapped[str] = mapped_column(String(20), default="new")  # new | preparing | ready | collected | cancelled
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    call: Mapped[Call | None] = relationship()
 
 
 class Database:
@@ -188,12 +231,27 @@ class Database:
 
     def _add_missing_columns(self) -> None:
         """create_all skips tables that exist, so give an older local file the newer columns."""
+        if any(c["name"] == "call_id" and not c["nullable"] for c in inspect(self.engine).get_columns("bookings")):
+            self._rebuild_bookings()
         have = {t: {c["name"] for c in inspect(self.engine).get_columns(t)} for t in Base.metadata.tables}
         with self.engine.begin() as c:
             for name, table in Base.metadata.tables.items():
                 for col in table.columns:
                     if col.name not in have[name]:
                         c.execute(text(f"ALTER TABLE {name} ADD COLUMN {CreateColumn(col).compile(self.engine)}"))
+
+    def _rebuild_bookings(self) -> None:
+        """SQLite can't drop NOT NULL from a column (bookings.call_id), only copy the table."""
+        table = Base.metadata.tables["bookings"]
+        look = inspect(self.engine)
+        names = ", ".join(c["name"] for c in look.get_columns("bookings"))
+        with self.engine.begin() as c:
+            for index in look.get_indexes("bookings"):
+                c.execute(text(f"DROP INDEX {index['name']}"))
+            c.execute(text("ALTER TABLE bookings RENAME TO bookings_old"))
+            table.create(c)
+            c.execute(text(f"INSERT INTO bookings ({names}) SELECT {names} FROM bookings_old"))
+            c.execute(text("DROP TABLE bookings_old"))
 
     def ping(self) -> None:
         with self.engine.connect() as c:

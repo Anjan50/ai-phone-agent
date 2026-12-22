@@ -1,6 +1,4 @@
-import type { Language } from "./types";
-
-// Shapes for the features that exist only as screens so far. See src/lib/features.ts.
+import type { Language, Offer } from "./types";
 
 export interface Guest {
   id: string;
@@ -17,21 +15,35 @@ export interface Guest {
 export interface TextMessage { id: string; from: "guest" | "assistant" | "staff"; text: string; at: string }
 export interface Thread { id: string; guest: string; phone: string; needsReply: boolean; messages: TextMessage[] }
 
-export type OrderStage = "new" | "preparing" | "ready" | "collected";
+export type OrderStage = "new" | "preparing" | "ready" | "collected" | "cancelled";
 export interface Order {
   id: string;
+  /** What staff and the caller call it. */
+  number: string;
   name: string;
   phone: string;
   items: { qty: number; name: string; note?: string; price: number }[];
   /** Minutes after midnight. */
   pickup: number;
   stage: OrderStage;
-  payment: "link-sent" | "paid" | "at-pickup";
+  /** Days from today: -1 for one left over from yesterday. */
+  day: number;
+  test?: boolean;
 }
 
-export interface Offer { id: string; title: string; when: string; says: string; price: number; on: boolean }
 export interface Gap { id: string; question: string; asked: number; language: Language }
 
+export interface Insights {
+  calls: number;
+  saved: number;
+  seconds: number;
+  /** Guests or nights booked by phone. */
+  units: number;
+  busy: PreviewData["busy"];
+  gaps: Gap[];
+}
+
+/** Sample data behind the demo's extra screens. */
 export interface PreviewData {
   businessId: string;
   guests: Guest[];

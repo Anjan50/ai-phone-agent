@@ -5,6 +5,7 @@ import Link from "next/link";
 import { OutcomeChip, StatusChip } from "@/components/app/chips";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { BookingActions } from "./bookings";
 import type { SpotView } from "@/lib/floor";
 import { formatBookingWhen, formatCallTime, formatClock, formatDay, partyLabel, spotWord } from "@/lib/format";
 import type { Booking, Call, FloorPlan } from "@/lib/types";
@@ -69,9 +70,11 @@ export function ReservationDetail({ view, plan, bookings, calls, whenLabel, onCl
                     ? "The assistant is on a call and is booking this right now."
                     : view.next
                       ? `Free at this time. Next: ${view.next.guest}, ${formatBookingWhen(view.next, kind)}.`
-                      : `Free, with nothing booked ${kind === "motel" ? "in the next two weeks" : "for the rest of today"}.`}
+                      : `Free, with nothing booked ${kind === "motel" ? "in the next two weeks" : "for the rest of the day"}.`}
                 </p>
               )}
+
+              {booking?.spotLabel !== undefined && <BookingActions key={booking.id} booking={booking} onDone={onClose} />}
 
               {booking && (
                 <section aria-labelledby="source-h">
@@ -99,7 +102,7 @@ export function ReservationDetail({ view, plan, bookings, calls, whenLabel, onCl
               {all.length > 0 && (
                 <section aria-labelledby="all-h">
                   <h3 id="all-h" className="mb-2 text-sm font-semibold">
-                    {kind === "motel" ? "Upcoming stays in this room" : "Everyone at this table today"}
+                    {kind === "motel" ? "Upcoming stays in this room" : "Everyone at this table that day"}
                   </h3>
                   <ul className="divide-y rounded-xl border text-sm">
                     {all.map((b) => (

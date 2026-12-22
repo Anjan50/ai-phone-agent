@@ -61,7 +61,9 @@ async def voice(request: Request, form: dict = Depends(signed_form)):
         if b.forward_to_human_number:
             return xml(svc.telephony.ring_staff(call.id, b.forward_to_human_number, 25, "repeat"))
         return xml(svc.telephony.say_and_hang_up(say("goodbye", b.language_default), b.language_default))
-    if b.forwarding_mode == "staff_first" and b.staff_ring_by == "app":
+    known = await asyncio.to_thread(svc.store.caller, b.id, call.caller_number)
+    if b.forward_to_human_number and (known and known.staff_first
+                                      or b.forwarding_mode == "staff_first" and b.staff_ring_by == "app"):
         return xml(svc.telephony.ring_staff(call.id, b.forward_to_human_number, b.ring_delay_seconds, "first"))
     return _connect_ai(svc, call)
 
@@ -149,6 +151,7 @@ async def media(ws: WebSocket):
             transfer_reason="the assistant had a technical problem")
     finally:
         ws.app.state.live.discard(call_id)
+        svc.sessions.pop(call_id, None)
         try:
             await ws.close()
         except RuntimeError:

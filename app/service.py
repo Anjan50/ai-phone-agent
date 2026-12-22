@@ -3,12 +3,16 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import uuid
 from collections.abc import Callable
 
 from .agent.session import CallSession
 from .config import Settings, get_rates
-from .db import Business, Call, Database
+from .db import Business, Call, Database, utcnow
 from .providers import factory
+from .providers.simulated import SimMedia, TypedSTT
+from .providers.telephony_twilio import LogSMS
+from .providers.tts import SilentTTS
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -26,6 +30,8 @@ class Service:
         self.telephony = factory.make_telephony(settings)
         self.recordings = factory.make_recordings(settings)
         self._shared: dict = {}
+        self.sessions: dict[str, CallSession] = {}  # calls in progress, by call id
+        self._tests: dict[str, tuple[TypedSTT, SimMedia, asyncio.Task]] = {}
         self.make_llm = lambda: factory.make_llm(settings)
         self.make_tts = lambda: factory.make_tts(settings)
         self.make_sms = lambda: factory.make_sms(settings)
@@ -50,14 +56,64 @@ class Service:
             log.warning("local models are not ready: %s", e)
 
     def session(self, business: Business, call: Call, media, *, stt=None, tts=None, sms=None,
-                staff_unavailable: bool = False, on_line: Callable | None = None) -> CallSession:
+                staff_unavailable: bool = False, on_line: Callable | None = None,
+                settings: Settings | None = None) -> CallSession:
         if self.settings.llm_provider == "practice" and not call.simulated:
             raise factory.ConfigError("practice mode can't answer real calls; set LLM_PROVIDER")
-        return CallSession(
-            settings=self.settings, rates=get_rates(), store=self.store, business=business, call=call,
+        self.sessions[call.id] = session = CallSession(
+            settings=settings or self.settings, rates=get_rates(), store=self.store, business=business, call=call,
             media=media, stt=stt or self.make_stt(business), tts=tts or self.shared("tts"),
             llm=self.shared("llm"), sms=sms or self.shared("sms"), recordings=self.recordings,
-            staff_unavailable=staff_unavailable, on_line=on_line)
+            staff_unavailable=staff_unavailable, on_line=on_line, on_over=lambda: self.sessions.pop(call.id, None))
+        return session
+
+    # ---- Typed test calls from the owner app ----
+    async def start_test(self, b: Business) -> Call:
+        call, _ = await asyncio.to_thread(self.store.open_call, b, f"sim-{uuid.uuid4().hex}", "", 0, True)
+        # People type more slowly than they talk, and nothing is spoken aloud.
+        slow = self.settings.model_copy(update={"idle_prompt_seconds": 240, "filler_seconds": 60})
+        stt, media = TypedSTT(), SimMedia()
+
+        async def run():
+            try:
+                session = self.session(b, call, media, stt=stt, tts=SilentTTS(0.001), sms=LogSMS(), settings=slow)
+                session.record = False  # it would be minutes of silence
+                await session.run()
+            except Exception as e:
+                log.exception("test call failed")
+                await asyncio.to_thread(self.store.update_call, call.id, ended_at=utcnow(), outcome="dropped",
+                                        error=f"{type(e).__name__}: {e}"[:500], summary="The assistant could not start.")
+            finally:
+                self._tests.pop(call.id, None)
+        self._tests[call.id] = (stt, media, asyncio.create_task(run()))
+        return call
+
+    def say_in_test(self, call_id: str, text: str) -> bool:
+        if test := self._tests.get(call_id):
+            test[0].say(text)
+        return bool(test)
+
+    def end_test(self, call_id: str) -> None:
+        if test := self._tests.get(call_id):
+            test[1].hang_up()
+
+    # ---- Deleting recordings with their calls ----
+    def _drop_recording(self, call: Call) -> None:
+        if call.recording_url:
+            self.recordings.delete(call.recording_url)
+
+    def delete_call(self, call_id: str) -> None:
+        if call := self.store.call(call_id):
+            self._drop_recording(call)  # first, so a failure leaves something to retry
+            self.store.delete_call(call_id)
+
+    def wipe_expired(self) -> int:
+        """Remove recordings and transcripts past each business's own limit. The one-line summary stays."""
+        calls = self.store.expired_calls()
+        for c in calls:
+            self._drop_recording(c)
+            self.store.update_call(c.id, recording_url="", transcript=[], wiped=True)
+        return len(calls)
 
     # The media WebSocket is a public URL. This token proves we issued it for this very call.
     def media_token(self, call_id: str) -> str:

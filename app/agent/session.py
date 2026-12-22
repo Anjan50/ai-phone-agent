@@ -19,7 +19,7 @@ from ..business import render_call_context, render_system_prompt
 from ..config import Settings
 from ..costs import CostMeter, add_costs
 from ..db import Business, Call, utcnow
-from ..phrases import LANGUAGE_NAMES, booking_text, greeting, notices, say
+from ..phrases import LANGUAGE_NAMES, booking_text, greeting, notices, order_text, say
 from ..providers.base import (LLM, SMS, TTS, LLMError, MediaTransport, Msg, RecordingStore,
                               STTSession, TextDelta, TurnDone)
 from ..store import Store
@@ -52,17 +52,18 @@ class CallSession:
     def __init__(self, *, settings: Settings, rates: dict, store: Store, business: Business, call: Call,
                  media: MediaTransport, stt: STTSession, tts: TTS, llm: LLM, sms: SMS,
                  recordings: RecordingStore, staff_unavailable: bool = False,
-                 on_line: Callable[[dict], None] | None = None):
+                 on_line: Callable[[dict], None] | None = None, on_over: Callable[[], None] | None = None):
         self.cfg, self.store, self.b, self.call = settings, store, business, call
         self.media, self.stt, self.tts, self.llm = media, stt, tts, llm
-        self.recordings, self.on_line = recordings, on_line
+        self.recordings, self.on_line, self.on_over = recordings, on_line, on_over
         self.staff_unavailable = staff_unavailable
+        self.max_seconds = business.max_minutes * 60 or settings.max_call_seconds
         self.lang = call.language
         self.tools = Toolbox(store, sms, business, call.id, call.caller_number,
                              can_transfer=bool(business.forward_to_human_number) and not staff_unavailable)
         self.tools.language = self.lang
         self.cost = CostMeter(rates, llm.model, settings.stt_provider, tts.name)
-        self.rec = Recorder()
+        self.rec, self.record = Recorder(), business.record_calls
         self.transcript: list[dict] = list(call.transcript)
         self.history: list[Msg] = []
         self.notes: list[str] = []  # system notes for the next user message
@@ -98,6 +99,8 @@ class CallSession:
                 self._tasks.add(self._turn)
             for t in self._tasks:
                 t.cancel()
+            if self.on_over:
+                self.on_over()
             await asyncio.gather(*self._tasks, return_exceptions=True)
             with contextlib.suppress(Exception):
                 await self.stt.close()
@@ -119,6 +122,8 @@ class CallSession:
         self._returning = bool(known)
         history = f"called before, last on {known.last_seen:%Y-%m-%d}; name: {known.name or 'unknown'}. " \
                   f"{known.notes}" if known else ""
+        if known and known.owner_notes:
+            history += f" Staff's note, to help them but never to read out: {json.dumps(known.owner_notes, ensure_ascii=False)}"
         prior = "\n".join(f"{x['role']}: {x['text']}" for x in self.transcript) if self.staff_unavailable else ""
         now = datetime.now(ZoneInfo(self.b.timezone))
         self._context = render_call_context(self.b, now, self.call.caller_number, history, prior)
@@ -176,7 +181,7 @@ class CallSession:
         if self._closing:
             return
         await self._interrupt()
-        if language in LANGUAGE_NAMES and text.lower().strip(" .,!?¡¿") not in AMBIGUOUS:
+        if language in LANGUAGE_NAMES and (self.b.spanish or language != "es") and text.lower().strip(" .,!?¡¿") not in AMBIGUOUS:
             self.lang = self.tools.language = language
         self.tools.caller_turns += 1
         self._line("caller", text)
@@ -255,7 +260,8 @@ class CallSession:
             for _ in range(MAX_TOOL_ROUNDS):
                 done, spoke = await self._generate(speak)
                 if done.stop != "tools":
-                    self.history.append(done.message)
+                    if done.message.text or done.message.tool_calls:  # models refuse an empty turn in the history
+                        self.history.append(done.message)
                     break
                 work = asyncio.create_task(self._run_tools(done.message))
                 try:
@@ -263,6 +269,8 @@ class CallSession:
                 except asyncio.CancelledError:
                     await work  # never abandon a half-saved booking, or a call without its result
                     raise
+                if spoke and all(c.name == "note_question" for c in done.message.tool_calls):
+                    break  # already told the caller; nothing to add
                 if self.tools.exit:
                     if not spoke:
                         speak(say("transfer" if self.tools.exit == "transfer" else "goodbye", self.lang))
@@ -287,7 +295,7 @@ class CallSession:
     async def _generate(self, speak: Callable[[str], None]) -> tuple[TurnDone, bool]:
         """One model response. Sentences are spoken as soon as they are complete."""
         sentences, spoke = Sentences(), False
-        stream = self.llm.stream(self._system, self._context, self.history, tool_specs())
+        stream = self.llm.stream(self._system, self._context, self.history, tool_specs(self.b))
         async with contextlib.aclosing(stream):
             while True:
                 try:
@@ -338,7 +346,7 @@ class CallSession:
     # ---- Endings -----------------------------------------------------------------------
 
     async def _watchdog(self) -> None:
-        budget = self.cfg.max_call_seconds - self.call.ai_seconds
+        budget = self.max_seconds - self.call.ai_seconds
         if self.staff_unavailable:
             budget = max(budget, 60)  # always enough time to leave a message
         while not self._closing:
@@ -360,6 +368,24 @@ class CallSession:
                 if self._idle_prompts > 1:
                     return await self._end_with("idle_bye")
                 await self._say(say("still_there", self.lang), new_line=True)
+
+    # ---- The owner, watching live ---------------------------------------------------------
+
+    def assist(self, text: str) -> None:
+        """A fact typed by staff during the call. The agent sees it with the caller's next words."""
+        text = " ".join(text.split())
+        self.notes.append(f"Staff just typed this for you, and it is true: {json.dumps(text, ensure_ascii=False)}. "
+                          "Use it if it helps.")
+        self._line("staff", text)
+
+    def take_over(self) -> bool:
+        """Staff want this call: ring their line, as if the agent had transferred it."""
+        if not self.tools.can_transfer or self._closing or self._done.is_set():
+            return False
+        self.tools.transfer_reason = "you asked to take this call"
+        self.tools.can_transfer = False  # asked once is enough
+        self._spawn(self._end_with("transfer", "transfer"))
+        return True
 
     async def _end_with(self, phrase: str, action: str = "hangup") -> None:
         """System-initiated ending: say one last thing that can't be interrupted."""
@@ -429,6 +455,8 @@ class CallSession:
     def _outcome(self) -> str:
         if self.tools.booked or self.call.bookings:
             return "booked"
+        if self.tools.orders:
+            return "ordered"
         if self._action == "transfer":
             return "transferred"
         if self.tools.messages or self.call.messages:
@@ -439,6 +467,8 @@ class CallSession:
     def _plain_summary(self, outcome: str) -> str:
         if self.tools.booked:
             return "Booked: " + "; ".join(booking_text(self.b.type, k, "en") for k in self.tools.booked) + "."
+        if self.tools.orders:
+            return "Pickup order: " + "; ".join(order_text(o, "en") for o in self.tools.orders) + "."
         if self.tools.messages:
             return "Message taken: " + self.tools.messages[-1].body[:200]
         return {"transferred": f"Transferred to staff: {self.tools.transfer_reason}.",
@@ -456,7 +486,8 @@ class CallSession:
         await save(transcript=self.transcript, language=self.lang, outcome=outcome, summary=summary,
                    ended_at=utcnow(), ai_seconds=self.call.ai_seconds + seconds, error=self.error)
         try:
-            await save(recording_url=await asyncio.to_thread(self._store_recording))
+            if self.record:
+                await save(recording_url=await asyncio.to_thread(self._store_recording))
         except Exception as e:
             log.exception("call %s: recording not stored", self.call.id)
             await save(error=f"{self.error} Recording not stored: {e}".strip()[:500])
@@ -478,8 +509,9 @@ class CallSession:
         await save(cost_breakdown=costs, cost_usd=round(sum(costs.values()), 5))
         if not self.call.simulated:
             k = self.tools.booked[-1] if self.tools.booked else None
+            name = k.guest_name if k else self.tools.orders[-1].name if self.tools.orders else ""
             await asyncio.to_thread(
-                self.store.remember_caller, self.b.id, self.call.caller_number, k.guest_name if k else "",
+                self.store.remember_caller, self.b.id, self.call.caller_number, name,
                 f"Last booking: {booking_text(self.b.type, k, 'en')}." if k else "")
 
     def _store_recording(self) -> str:

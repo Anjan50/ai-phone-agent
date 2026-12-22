@@ -4,15 +4,15 @@ import { ArrowDown, Headset, Send } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useBusiness } from "@/components/app/business-context";
 import { LanguageBadge } from "@/components/app/chips";
 import { LiveIndicator } from "@/components/app/live-indicator";
-import { PreviewTag } from "@/components/app/preview-notice";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { useLiveCalls, useLiveTranscript } from "@/hooks/use-live";
-import { sendAssist } from "@/lib/api";
+import { reason, sendAssist, takeOver } from "@/lib/backend";
 import { liveStore } from "@/lib/live/store";
 import type { LiveCall } from "@/lib/live/types";
 import { LiveDuration } from "./call-card";
@@ -37,6 +37,7 @@ export function LiveTranscriptSheet({ callId, onClose }: { callId: string | null
 }
 
 function Body({ call, ended }: { call: LiveCall; ended: boolean }) {
+  const { business } = useBusiness();
   const lines = useLiveTranscript(call.id);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -75,11 +76,15 @@ function Body({ call, ended }: { call: LiveCall; ended: boolean }) {
     const text = note.trim();
     if (!text) return;
     setSending(true);
-    await sendAssist(call.id, text);
-    liveStore.addNote(call.id, text);
-    setNote("");
+    try {
+      if (business.demo) liveStore.addNote(call.id, text);
+      else await sendAssist(call.id, text); // the note comes back as part of the transcript
+      setNote("");
+      toast.success("Sent to the assistant", { description: "It will use this from the caller's next sentence." });
+    } catch (e) {
+      toast.error("Not sent", { description: reason(e) });
+    }
     setSending(false);
-    toast.success("Sent to the assistant");
   };
 
   return (
@@ -94,7 +99,7 @@ function Body({ call, ended }: { call: LiveCall; ended: boolean }) {
         <SheetDescription>
           {ended ? "This call has finished. The full recording and summary are in your call log." : "You're reading along as the assistant talks with this caller."}
         </SheetDescription>
-        {!ended && <TakeOver />}
+        {!ended && <TakeOver callId={call.id} demo={!!business.demo} />}
       </SheetHeader>
 
       <div className="relative min-h-0 flex-1">
@@ -139,23 +144,40 @@ function Body({ call, ended }: { call: LiveCall; ended: boolean }) {
   );
 }
 
-/** Preview only: shows what joining a call would look like. Nothing happens to the call. */
-function TakeOver() {
+/** Hands the caller to the staff phone. In the demo it only explains itself. */
+function TakeOver({ callId, demo }: { callId: string; demo: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const go = async () => {
+    setAsking(true);
+    try {
+      if (!demo) await takeOver(callId);
+      setOpen(false);
+      if (demo) toast("This is the demo, so the sample call carries on");
+      else toast.success("Your staff phone will ring in a moment");
+    } catch (e) {
+      toast.error("The call wasn't handed over", { description: reason(e) });
+    }
+    setAsking(false);
+  };
   return (
-    <Dialog>
-      <DialogTrigger asChild><Button variant="outline" size="sm" className="mt-2 self-start"><Headset aria-hidden /> Take over this call <PreviewTag /></Button></DialogTrigger>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><Button variant="outline" size="sm" className="mt-2 self-start"><Headset aria-hidden /> Take over this call</Button></DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Take over this call</DialogTitle>
-          <DialogDescription>This is a preview, so the call carries on as it is. When it&apos;s connected, this is what will happen:</DialogDescription>
+          <DialogDescription>Here is what happens next:</DialogDescription>
         </DialogHeader>
         <ol className="list-decimal space-y-1.5 pl-5 text-sm">
-          <li>The assistant tells the caller, &ldquo;One moment, I&apos;m putting you through to a person.&rdquo;</li>
+          <li>The assistant tells the caller it is getting someone who can help.</li>
           <li>Your staff phone rings.</li>
-          <li>You pick up and talk. The assistant stays quiet.</li>
+          <li>Pick up and press any key to talk. The assistant leaves the call.</li>
           <li>If nobody picks up, the assistant comes back and takes a message.</li>
         </ol>
-        <DialogFooter><DialogClose asChild><Button>Got it</Button></DialogClose></DialogFooter>
+        <DialogFooter>
+          <DialogClose asChild><Button variant="outline">Not now</Button></DialogClose>
+          <Button onClick={go} disabled={asking}>{asking ? "Handing over…" : "Take over"}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

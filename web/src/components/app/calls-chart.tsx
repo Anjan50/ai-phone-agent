@@ -7,10 +7,12 @@ import type { Call } from "@/lib/types";
 const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
 
 /** Calls answered per hour today. One series, so no legend; the table below it serves screen readers. */
-export function CallsByHour({ calls, fromHour = 10, toHour = 19 }: { calls: Call[]; fromHour?: number; toHour?: number }) {
+export function CallsByHour({ calls }: { calls: Call[] }) {
+  const hours = calls.map((c) => Math.floor(minutesOf(c.startedAt) / 60));
+  const [fromHour, toHour] = [Math.min(10, ...hours), Math.max(19, ...hours)];
   const data = Array.from({ length: toHour - fromHour + 1 }, (_, i) => {
     const hour = fromHour + i;
-    return { hour, label: hourLabel(hour), calls: calls.filter((c) => Math.floor(minutesOf(c.startedAt) / 60) === hour).length };
+    return { hour, label: hourLabel(hour), calls: hours.filter((h) => h === hour).length };
   });
   return (
     <div>
@@ -35,11 +37,11 @@ export function CallsByHour({ calls, fromHour = 10, toHour = 19 }: { calls: Call
           </BarChart>
         </ResponsiveContainer>
       </div>
-      <table className="sr-only">
+      <div className="sr-only"><table>{/* a table ignores the clipped height on its own */}
         <caption>Calls answered per hour today</caption>
         <thead><tr><th>Hour</th><th>Calls</th></tr></thead>
         <tbody>{data.map((d) => <tr key={d.hour}><td>{d.label}</td><td>{d.calls}</td></tr>)}</tbody>
-      </table>
+      </table></div>
     </div>
   );
 }

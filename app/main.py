@@ -31,9 +31,11 @@ def create_app(settings: Settings | None = None, service: Service | None = None)
         while True:
             try:
                 n = await asyncio.to_thread(service.store.close_abandoned,
-                                            timedelta(seconds=settings.max_call_seconds + 3600))
+                                            timedelta(seconds=max(settings.max_call_seconds, 1800) + 3600))
                 if n:
                     log.warning("closed %d calls that never finished", n)
+                if n := await asyncio.to_thread(service.wipe_expired):
+                    log.info("removed %d old recordings and transcripts", n)
             except Exception:
                 log.exception("tidy-up failed")
             await asyncio.sleep(300)

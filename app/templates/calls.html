@@ -6,7 +6,7 @@
   <select name="business" aria-label="Business" data-autosubmit><option value="">All businesses</option>
     {% for b in businesses %}<option value="{{ b.id }}" {{ "selected" if b.id == business }}>{{ b.name }}</option>{% endfor %}</select>
   <select name="outcome" aria-label="Outcome" data-autosubmit><option value="">All outcomes</option>
-    {% for o in ["booked","info","transferred","dropped"] %}<option value="{{ o }}" {{ "selected" if o == outcome }}>{{ o|capitalize }}</option>{% endfor %}</select>
+    {% for o in ["booked","ordered","info","transferred","dropped"] %}<option value="{{ o }}" {{ "selected" if o == outcome }}>{{ o|capitalize }}</option>{% endfor %}</select>
 </form>
 {% if calls %}
 <div class="scroll"><table>

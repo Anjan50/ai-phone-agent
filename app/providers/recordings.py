@@ -18,6 +18,9 @@ class LocalRecordings:
         # Look up by name in our own folder; never trust a stored absolute path.
         return (self.folder / Path(urlparse(url).path).name).read_bytes()
 
+    def delete(self, url: str) -> None:
+        (self.folder / Path(urlparse(url).path).name).unlink(missing_ok=True)
+
 
 class S3Recordings:
     def __init__(self, uri: str, region: str, client=None):
@@ -37,3 +40,7 @@ class S3Recordings:
     def load(self, url: str) -> bytes:
         p = urlparse(url)
         return self._s3.get_object(Bucket=p.netloc, Key=p.path.lstrip("/"))["Body"].read()
+
+    def delete(self, url: str) -> None:
+        p = urlparse(url)
+        self._s3.delete_object(Bucket=p.netloc, Key=p.path.lstrip("/"))

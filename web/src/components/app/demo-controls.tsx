@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { liveSource } from "@/lib/live/store";
+import { demoSource } from "@/lib/live/store";
 import { mockControls } from "@/lib/mock/db";
 import { useBusiness } from "./business-context";
 
@@ -29,7 +29,7 @@ export function DemoControls() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel>Sample data controls</DropdownMenuLabel>
-        <DropdownMenuItem disabled={business.isNew} onSelect={() => liveSource.playSample?.(business.id)}>
+        <DropdownMenuItem disabled={business.isNew} onSelect={() => demoSource.playSample?.(business.id)}>
           Play a sample call now
         </DropdownMenuItem>
         <DropdownMenuCheckboxItem

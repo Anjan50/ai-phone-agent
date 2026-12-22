@@ -1,7 +1,7 @@
-/** Screens that read real data. The others work only in the demo; add a path here when its data is connected. */
-const real = ["/follow-ups"];
+/** Screens designed but not built. They work only in the demo, on sample data. */
+const planned = ["/messages", "/roadmap"];
 
-export const connected = (pathname: string) => real.some((p) => pathname.startsWith(p));
+export const connected = (pathname: string) => !planned.some((p) => pathname.startsWith(p));
 
 /** Where to go after signing in. */
-export const home = "/follow-ups";
+export const home = "/dashboard";

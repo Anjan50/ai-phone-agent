@@ -3,11 +3,11 @@ import re
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import joinedload
 
 from .business import is_open_at
-from .db import Booking, Business, Call, Caller, Database, Message, utcnow
+from .db import Booking, Business, Call, Caller, Database, Gap, Message, Order, utcnow
 
 E164 = re.compile(r"^\+[1-9]\d{7,14}$")
 ANONYMOUS = {"+266696687", "+7378742833", "+2562533", "+8656696"}  # Twilio's codes for hidden caller ID
@@ -55,17 +55,59 @@ def check_booking(b: Business, k: Booking, now: datetime) -> None:
                 "The front desk is closed at that arrival time. Offer another time or staff.")
 
 
+def _mins(t: str) -> int:
+    return int(t[:2]) * 60 + int(t[3:])
+
+
+def _words(room: str) -> set[str]:
+    return set(re.findall(r"\w+", room.lower().replace("rooms", "").replace("room", "")))
+
+
+def _at_the_same_time(s, b: Business, k: Booking) -> list[Booking]:
+    """Other bookings that would need a table or room while this one does."""
+    active = select(Booking).where(Booking.business_id == b.id, Booking.status == "confirmed")
+    if k.id:
+        active = active.where(Booking.id != k.id)
+    if b.type == "restaurant":
+        window = b.booking.get("seating_minutes", 90)
+        return [x for x in s.scalars(active.where(Booking.date == k.date)) if abs(_mins(x.time) - _mins(k.time)) < window]
+    leaves = k.date + timedelta(days=k.party_size_or_nights)
+    return [x for x in s.scalars(active.where(Booking.date < leaves, Booking.date > k.date - timedelta(days=400)))
+            if x.date + timedelta(days=x.party_size_or_nights) > k.date]
+
+
+def _give_spot(s, b: Business, k: Booking) -> None:
+    """Pick the smallest table or room that fits and is free. Something too big for any one table is left
+    without one, for staff to arrange."""
+    need = k.party_size_or_nights if b.type == "restaurant" else k.guests or 1
+    fits = [x for x in b.spots if x["seats"] >= need]
+    if b.type == "motel" and k.room_type:
+        fits = [x for x in fits if _words(x["kind"]) == _words(k.room_type)] or fits
+    taken = {x.spot for x in _at_the_same_time(s, b, k)}
+    free = sorted((x for x in fits if x["name"] not in taken), key=lambda x: x["seats"])
+    if fits and not free:
+        raise BookingError("No table is free around that time. Suggest another time or offer staff." if b.type == "restaurant"
+                           else "No room of that kind is free for those nights. Suggest another room type or other dates, "
+                                "or offer staff.")
+    k.spot = free[0]["name"] if free else ""
+
+
+def _check_space(s, b: Business, k: Booking) -> None:
+    if b.spots:
+        _give_spot(s, b, k)
+    else:
+        _check_capacity(s, b, k)
+
+
 def _check_capacity(s, b: Business, k: Booking) -> None:
     capacity = b.booking.get("capacity")
     if not capacity:
         return
     active = select(Booking).where(Booking.business_id == b.id, Booking.status == "confirmed")
     if b.type == "restaurant":
-        def mins(t):
-            return int(t[:2]) * 60 + int(t[3:])
         window = b.booking.get("seating_minutes", 90)
         taken = sum(x.party_size_or_nights for x in s.scalars(active.where(Booking.date == k.date))
-                    if abs(mins(x.time) - mins(k.time)) < window)
+                    if abs(_mins(x.time) - _mins(k.time)) < window)
         if taken + k.party_size_or_nights > capacity:
             raise BookingError("No space left around that time. Suggest another time or offer staff.")
         return
@@ -162,16 +204,69 @@ class Store:
     def check_availability(self, b: Business, k: Booking) -> None:
         check_booking(b, k, datetime.now(ZoneInfo(b.timezone)).replace(tzinfo=None))
         with self.db.session() as s:
-            _check_capacity(s, b, k)
+            _check_space(s, b, k)
 
     def save_booking(self, b: Business, k: Booking) -> Booking:
         """Re-check capacity and save in one transaction. The row lock (PostgreSQL) stops two
         simultaneous calls from taking the last table or room."""
         with self.db.session() as s:
             s.scalar(select(Business).where(Business.id == b.id).with_for_update())
-            _check_capacity(s, b, k)
+            _check_space(s, b, k)
             s.add(k)
         return k
+
+    # ---- Changes made by the owner ----
+    def add_booking(self, b: Business, k: Booking, spot: str) -> Booking:
+        """Staff may book outside the assistant's rules, but not two parties at one table."""
+        with self.db.session() as s:
+            s.scalar(select(Business).where(Business.id == b.id).with_for_update())
+            if spot:
+                self._need_free(s, b, k, spot)
+                k.spot = spot
+            elif b.spots:
+                _give_spot(s, b, k)
+            s.add(k)
+        return k
+
+    def move_booking(self, business: Business, booking_id: str, spot: str) -> None:
+        with self.db.session() as s:
+            s.scalar(select(Business).where(Business.id == business.id).with_for_update())
+            k = s.get(Booking, booking_id)
+            if spot:
+                self._need_free(s, business, k, spot)
+            k.spot = spot
+
+    @staticmethod
+    def _need_free(s, b: Business, k: Booking, spot: str) -> None:
+        if spot not in {x["name"] for x in b.spots}:
+            raise BookingError("That one doesn't exist any more.")
+        if any(x.spot == spot for x in _at_the_same_time(s, b, k)):
+            raise BookingError("That one is already taken then.")
+
+    def booking(self, booking_id: str) -> Booking | None:
+        with self.db.session() as s:
+            return s.get(Booking, booking_id)
+
+    def save_settings(self, business_id: str, values: dict, today: date) -> Business:
+        """New settings from the owner app. Upcoming bookings without a table get one if they can."""
+        with self.db.session() as s:
+            b = s.scalar(select(Business).where(Business.id == business_id).with_for_update())
+            for key, v in values.items():
+                setattr(b, key, v)
+            b.edited_at = utcnow()
+            s.flush()
+            if "spots" in values:
+                names = {x["name"] for x in b.spots}
+                for k in s.scalars(select(Booking).where(
+                        Booking.business_id == b.id, Booking.status == "confirmed",
+                        Booking.date >= today - timedelta(days=30)).order_by(Booking.date, Booking.time)).all():
+                    if k.spot not in names:
+                        try:
+                            _give_spot(s, b, k)
+                        except BookingError:
+                            k.spot = ""
+                        s.flush()
+        return b
 
     def update_booking(self, booking_id: str, **values) -> None:
         with self.db.session() as s:
@@ -180,7 +275,7 @@ class Store:
                 setattr(k, key, v)
 
     def bookings(self, business_id: str = "", upcoming_from: date | None = None) -> list[Booking]:
-        q = select(Booking).order_by(Booking.date, Booking.time).limit(500)
+        q = select(Booking).options(joinedload(Booking.call)).order_by(Booking.date, Booking.time).limit(500)
         if business_id:
             q = q.where(Booking.business_id == business_id)
         if upcoming_from:
@@ -220,6 +315,117 @@ class Store:
         with self.db.session() as s:
             return s.scalar(select(Caller).where(Caller.business_id == business_id,
                                                  Caller.phone_number == phone))
+
+    def guests(self, business_id: str) -> list[tuple[Caller, int, str]]:
+        """Everyone with a name or who called, with their bookings and the language of their last call."""
+        with self.db.session() as s:
+            visits = dict(s.execute(select(Booking.phone, func.count()).where(
+                Booking.business_id == business_id, Booking.status == "confirmed").group_by(Booking.phone)).all())
+            spoke = dict(s.execute(select(Call.caller_number, Call.language).where(
+                Call.business_id == business_id, Call.simulated.is_(False)).order_by(Call.started_at)).all())
+            return [(c, visits.get(c.phone_number, 0), spoke.get(c.phone_number, "en")) for c in s.scalars(
+                select(Caller).where(Caller.business_id == business_id).order_by(Caller.last_seen.desc()).limit(1000))]
+
+    def caller_by_id(self, caller_id: str) -> Caller | None:
+        with self.db.session() as s:
+            return s.get(Caller, caller_id)
+
+    def update_caller(self, caller_id: str, **values) -> None:
+        with self.db.session() as s:
+            c = s.get(Caller, caller_id)
+            for k, v in values.items():
+                setattr(c, k, v)
+
+    # ---- Deleting people's data ----
+    def delete_call(self, call_id: str) -> None:
+        """The call and any message left on it. Bookings and orders stay, because staff still need them."""
+        with self.db.session() as s:
+            for t in (Booking, Order):
+                s.execute(update(t).where(t.call_id == call_id).values(call_id=None))
+            s.execute(delete(Message).where(Message.call_id == call_id))
+            s.execute(delete(Call).where(Call.id == call_id))
+
+    def forget_caller(self, caller_id: str, today: date) -> list[str]:
+        """Remove a guest and their past bookings. Returns their calls, for the caller to delete with the recordings."""
+        with self.db.session() as s:
+            c = s.get(Caller, caller_id)
+            mine = lambda t, col: (t.business_id == c.business_id, col == c.phone_number)  # noqa: E731
+            calls = list(s.scalars(select(Call.id).where(*mine(Call, Call.caller_number))))
+            s.execute(delete(Booking).where(*mine(Booking, Booking.phone),
+                                            or_(Booking.status != "confirmed", Booking.date < today)))
+            s.execute(delete(Order).where(*mine(Order, Order.phone), Order.date < today))
+            s.delete(c)
+        return calls
+
+    def expired_calls(self) -> list[Call]:
+        """Calls whose recording and transcript are older than their business wants to keep."""
+        with self.db.session() as s:
+            out = []
+            for b in s.scalars(select(Business).where(Business.keep_days > 0)):
+                out += s.scalars(select(Call).where(
+                    Call.business_id == b.id, Call.ended_at < utcnow() - timedelta(days=b.keep_days),
+                    Call.wiped.is_(False)).limit(200)).all()
+            return out
+
+    # ---- Questions without an answer ----
+    def note_gap(self, business_id: str, question: str, language: str) -> None:
+        question = " ".join(question.split())[:200]
+        plain = lambda q: re.sub(r"\W+", " ", q.casefold()).strip()  # noqa: E731
+        with self.db.session() as s:
+            for g in s.scalars(select(Gap).where(Gap.business_id == business_id, Gap.closed_at.is_(None))):
+                if plain(g.question) == plain(question):
+                    g.asked, g.last_asked = g.asked + 1, utcnow()
+                    return
+            s.add(Gap(business_id=business_id, question=question, language=language))
+
+    def gaps(self, business_id: str) -> list[Gap]:
+        with self.db.session() as s:
+            return list(s.scalars(select(Gap).where(Gap.business_id == business_id, Gap.closed_at.is_(None))
+                                  .order_by(Gap.asked.desc(), Gap.last_asked.desc()).limit(50)))
+
+    def close_gap(self, business_id: str, gap_id: str) -> bool:
+        with self.db.session() as s:
+            g = s.get(Gap, gap_id)
+            if not g or g.business_id != business_id:
+                return False
+            g.closed_at = utcnow()
+            return True
+
+    # ---- Pickup orders ----
+    def save_order(self, o: Order) -> Order:
+        with self.db.session() as s:
+            s.scalar(select(Business).where(Business.id == o.business_id).with_for_update())  # one number each
+            o.number = (s.scalar(select(func.max(Order.number)).where(Order.business_id == o.business_id)) or 100) + 1
+            s.add(o)
+        return o
+
+    def orders(self, business_id: str, since: date) -> list[Order]:
+        with self.db.session() as s:
+            return list(s.scalars(select(Order).options(joinedload(Order.call)).where(
+                Order.business_id == business_id, Order.date >= since,
+                Order.stage.not_in(("collected", "cancelled"))).order_by(Order.date, Order.time)))
+
+    def set_order_stage(self, business_id: str, order_id: str, stage: str) -> bool:
+        with self.db.session() as s:
+            o = s.get(Order, order_id)
+            if not o or o.business_id != business_id:
+                return False
+            o.stage = stage
+            return True
+
+    # ---- Numbers for the owner ----
+    def finished_calls(self, business_id: str, since: datetime | None = None, limit: int = 500) -> list[Call]:
+        q = select(Call).where(Call.business_id == business_id, Call.ended_at.is_not(None))
+        if since:
+            q = q.where(Call.started_at >= since, Call.simulated.is_(False))
+        with self.db.session() as s:
+            return list(s.scalars(q.order_by(Call.started_at.desc()).limit(limit)))
+
+    def tests_today(self, business_id: str) -> int:
+        with self.db.session() as s:
+            return s.scalar(select(func.count()).select_from(Call).where(
+                Call.business_id == business_id, Call.simulated.is_(True),
+                Call.started_at > utcnow() - timedelta(hours=24)))
 
     def remember_caller(self, business_id: str, phone: str, name: str = "", notes: str = "") -> None:
         if not phone:

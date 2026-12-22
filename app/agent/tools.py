@@ -7,11 +7,13 @@ import asyncio
 import datetime as dt
 import logging
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ..db import Booking, Business, Message
-from ..phrases import booking_text, confirmation_sms
+from ..business import is_open_at
+from ..db import Booking, Business, Message, Order
+from ..phrases import booking_text, confirmation_sms, order_sms, order_text
 from ..providers.base import SMS, ToolCall, ToolResult
 from ..store import BookingError, Store, normalize_phone
 
@@ -55,6 +57,31 @@ class TakeMessage(_Args):
     group_occasion: str = Field("", max_length=100, description="Group only: such as catering, wedding, work crew.")
 
 
+class NoteQuestion(_Args):
+    """Record a question about the business that KNOWLEDGE doesn't answer, so the owner can add the answer.
+    Tell the caller you don't have that information in the same turn. Not for complaints, bookings or off-topic talk."""
+    question: str = Field(min_length=3, max_length=200, description="The question in general form, without names or "
+                                                                    "personal details. Example: Do you have high chairs?")
+
+
+class OrderItem(_Args):
+    name: str = Field(max_length=80, description="Exactly as written in PICKUP MENU.")
+    quantity: int = Field(1, ge=1, le=50)
+    note: str = Field("", max_length=100, description="Such as no onion, or an allergy.")
+
+
+class ProposeOrder(_Args):
+    """Check a pickup order for today and get the exact details and total to read back. Saves nothing."""
+    name: str = Field(min_length=1, max_length=100)
+    items: list[OrderItem] = Field(min_length=1, max_length=30)
+    pickup_time: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="24-hour HH:MM local time, today.")
+    phone: str = Field("", description="Mobile for the text confirmation, if not the number they're calling from.")
+
+
+class ConfirmOrder(_Args):
+    """Save the order just proposed. Call only after the caller has said yes to the read-back."""
+
+
 class TransferToHuman(_Args):
     """Connect the caller to staff. The line rings after you finish speaking."""
     reason: str = Field(max_length=200, description="One short sentence staff will hear first.")
@@ -65,11 +92,19 @@ class EndCall(_Args):
 
 
 TOOLS = {"propose_booking": ProposeBooking, "confirm_booking": ConfirmBooking,
-         "take_message": TakeMessage, "transfer_to_human": TransferToHuman, "end_call": EndCall}
+         "take_message": TakeMessage, "note_question": NoteQuestion, "propose_order": ProposeOrder,
+         "confirm_order": ConfirmOrder, "transfer_to_human": TransferToHuman, "end_call": EndCall}
+ORDER_TOOLS = ("propose_order", "confirm_order")
+PICKUP_NOTICE = dt.timedelta(minutes=10)
 
 
-def tool_specs() -> list[dict]:
-    return [{"name": n, "description": c.__doc__, "input_schema": c.model_json_schema()} for n, c in TOOLS.items()]
+def takes_orders(b: Business) -> bool:
+    return b.type == "restaurant" and bool(b.menu)
+
+
+def tool_specs(b: Business | None = None) -> list[dict]:
+    return [{"name": n, "description": c.__doc__, "input_schema": c.model_json_schema()} for n, c in TOOLS.items()
+            if n not in ORDER_TOOLS or b and takes_orders(b)]
 
 
 class Toolbox:
@@ -85,7 +120,11 @@ class Toolbox:
         self.transfer_reason = ""
         self.booked: list[Booking] = []
         self.messages: list[Message] = []
+        self.orders: list[Order] = []
+        self.held: Booking | None = None  # being offered right now, for the live map
         self.sms_sent = 0
+        self._order: tuple[Order, int] | None = None
+        self._last_order = ""
         self._proposal: tuple[ProposeBooking, int] | None = None
         self._last_saved: tuple[ProposeBooking, str] | None = None
         self._background: set[asyncio.Task] = set()
@@ -113,12 +152,12 @@ class Toolbox:
                        special_requests=a.special_requests.strip(), status="confirmed", sms_status="")
 
     async def _propose_booking(self, a: ProposeBooking) -> str:
-        self._proposal = None
+        self._proposal = self.held = None
         if a.phone and not normalize_phone(a.phone):
             raise BookingError("That phone number isn't valid. Ask for it again, with area code.")
         k = self._booking(a)
         await asyncio.to_thread(self.store.check_availability, self.b, k)
-        self._proposal = (a, self.caller_turns)
+        self._proposal, self.held = (a, self.caller_turns), k
         note = "" if k.phone else " No phone number yet: also ask for a mobile number for the text."
         return f"Available, NOT saved yet. Read this back and ask if it's right: " \
                f"{booking_text(self.b.type, k, self.language)}.{note}"
@@ -132,7 +171,7 @@ class Toolbox:
         if self.caller_turns <= turn:
             raise BookingError("Not saved: the caller hasn't answered yet. Read the details back and wait for a yes.")
         k = await asyncio.to_thread(self.store.save_booking, self.b, self._booking(a))
-        self._proposal = None
+        self._proposal = self.held = None
         self.booked.append(k)
         details = booking_text(self.b.type, k, self.language)
         status = "no number"
@@ -161,6 +200,49 @@ class Toolbox:
         prefix = {"urgent": "URGENT. ", "group": "Group inquiry. "}.get(m.kind, "")
         self._notify(f"{prefix}Phone message from {m.name or 'a caller'} ({m.callback_number}): {m.body}")
         return "Message saved for staff."
+
+    async def _note_question(self, a: NoteQuestion) -> str:
+        await asyncio.to_thread(self.store.note_gap, self.b.id, a.question, self.language)
+        return "Noted for the owner. Don't mention this. Offer staff or a message if you haven't yet."
+
+    async def _propose_order(self, a: ProposeOrder) -> str:
+        self._order = None
+        if not takes_orders(self.b):
+            raise BookingError("This business doesn't take orders by phone.")
+        if a.phone and not normalize_phone(a.phone):
+            raise BookingError("That phone number isn't valid. Ask for it again, with area code.")
+        menu = {x["name"].casefold(): x for x in self.b.menu}
+        if unknown := [x.name for x in a.items if x.name.strip().casefold() not in menu]:
+            raise BookingError(f"Not on the pickup menu: {', '.join(unknown)}. Offer something that is.")
+        now = dt.datetime.now(ZoneInfo(self.b.timezone)).replace(tzinfo=None)
+        when = dt.datetime.combine(now.date(), dt.time.fromisoformat(a.pickup_time))
+        if when < now + PICKUP_NOTICE:
+            raise BookingError(f"Too soon. It's {now:%H:%M} now, and an order needs at least 10 minutes. Suggest a later time.")
+        if not is_open_at(self.b, when):
+            raise BookingError("Closed at that time. Check HOURS and suggest another time today.")
+        items = [{"qty": x.quantity, "name": (m := menu[x.name.strip().casefold()])["name"], "note": x.note.strip(),
+                  "price": m["price"]} for x in a.items]
+        o = Order(business_id=self.b.id, call_id=self.call_id, name=a.name.strip(), items=items, date=now.date(),
+                  phone=normalize_phone(a.phone) or self.caller, time=a.pickup_time, stage="new")
+        self._order = (o, self.caller_turns)
+        return f"Order checked, NOT saved yet. Read this back and ask if it's right: {order_text(o, self.language)}."
+
+    async def _confirm_order(self, _: ConfirmOrder) -> str:
+        if not self._order:
+            if self._last_order:
+                return self._last_order  # repeated call: already done
+            raise BookingError("Nothing to confirm. Call propose_order first.")
+        o, turn = self._order
+        if self.caller_turns <= turn:
+            raise BookingError("Not saved: the caller hasn't answered yet. Read the order back and wait for a yes.")
+        o = await asyncio.to_thread(self.store.save_order, o)
+        self._order = None
+        self.orders.append(o)
+        status = await self._text(o.phone, order_sms(self.b, o, self.language)) if o.phone else "failed"
+        self._notify(f"New pickup order {o.number}: {order_text(o, 'en')}. Tel {o.phone or 'none'}")
+        self._last_order = f"Saved: order number {o.number}, {order_text(o, self.language)}. " + (
+            "They won't get a text." if status.startswith("failed") else "A text confirmation is on its way.")
+        return self._last_order
 
     async def _transfer_to_human(self, a: TransferToHuman) -> str:
         if not self.can_transfer:

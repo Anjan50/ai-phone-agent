@@ -30,7 +30,7 @@ export default function LivePage() {
           <EmptyState
             icon={PhoneCall} title="Your phone isn't connected yet"
             body="Forward your business number and the assistant starts answering the calls your staff can't get to."
-            action={<Button asChild><Link href="/settings">Set up call forwarding</Link></Button>}
+            action={<Button asChild><Link href="/test-call">Test your assistant</Link></Button>}
           />
         ) : (
           <EmptyState

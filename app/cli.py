@@ -1,7 +1,8 @@
 """python -m app.cli <command>
 
   init                 create .env with a fresh secret key and dashboard password
-  load FILE...         add or update businesses from YAML
+  load [--replace] FILE...  add or update businesses from YAML. One that was changed in the
+                       owner app since is kept as it is, unless you add --replace
   prompt SLUG          print the exact prompt the agent uses for a business
   check                show which providers are configured, without calling them
   local [--yes]        set up the free AI and speech on this computer (lists the downloads first)
@@ -30,7 +31,7 @@ def init() -> None:
     print("Created .env for local use. The dashboard password is ADMIN_PASSWORD in that file.")
 
 
-def load(paths: list[str]) -> None:
+def load(paths: list[str], replace: bool = False) -> None:
     import yaml
     from pydantic import ValidationError
 
@@ -40,7 +41,7 @@ def load(paths: list[str]) -> None:
     db.create_tables()
     for p in paths:
         try:
-            b = load_business(db, p)
+            b = load_business(db, p, replace)
         except FileNotFoundError:
             sys.exit(f"{p}: no such file")
         except yaml.YAMLError as e:
@@ -48,7 +49,8 @@ def load(paths: list[str]) -> None:
         except ValidationError as e:
             sys.exit(f"{p}:\n" + "\n".join(f"  {'.'.join(map(str, x['loc'])) or 'file'}: {x['msg']}"
                                            for x in e.errors()))
-        print(f"Loaded {b.name} ({b.slug})")
+        print(f"Kept {b.name} ({b.slug}): it was changed in the owner app. Use --replace to overwrite that."
+              if b.edited_at else f"Loaded {b.name} ({b.slug})")
 
 
 def prompt(slug: str) -> None:
@@ -150,8 +152,8 @@ def main() -> None:
     match sys.argv[1:]:
         case ["init"]:
             init()
-        case ["load", *paths] if paths:
-            load(paths)
+        case ["load", *paths] if [p for p in paths if p != "--replace"]:
+            load([p for p in paths if p != "--replace"], "--replace" in paths)
         case ["prompt", slug]:
             prompt(slug)
         case ["check"]:

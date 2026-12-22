@@ -2,11 +2,11 @@
 import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import select
 
 from .config import ROOT
@@ -16,6 +16,34 @@ DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 E164 = re.compile(r"^\+[1-9]\d{7,14}$")
 RANGE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-4]):[0-5]\d$")
+
+
+def _short(limit: int):
+    return Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=limit)]
+
+
+class Spot(BaseModel):
+    """A table or a room."""
+    model_config = ConfigDict(extra="forbid")
+    name: _short(20)
+    seats: int = Field(ge=1, le=50)  # for a room, how many guests it sleeps
+    kind: str = Field("", max_length=50)  # room type, as the assistant should say it
+
+
+class Offer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(max_length=40)
+    title: _short(80)
+    when: _short(120)
+    says: _short(300)
+    price: float = Field(0, ge=0, le=10_000)
+    on: bool = True
+
+
+class MenuItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: _short(80)
+    price: float = Field(ge=0, le=1_000)
 
 
 class BookingRules(BaseModel):
@@ -50,7 +78,22 @@ class BusinessConfig(BaseModel):
         "en": "I'm an automated assistant.", "es": "Soy un asistente automático."}
     hours: dict[str, list[str]]
     booking: BookingRules = BookingRules()
-    knowledge: str = Field(min_length=20)
+    knowledge: str = Field(min_length=20, max_length=30_000)
+    spanish: bool = True
+    record_calls: bool = True
+    max_minutes: int = Field(0, ge=0, le=30)
+    keep_days: int = Field(0, ge=0, le=3650)
+    spots: list[Spot] = Field([], max_length=300)
+    offers: list[Offer] = Field([], max_length=20)
+    menu: list[MenuItem] = Field([], max_length=200)
+
+    @field_validator("spots", "menu")
+    @classmethod
+    def _no_repeats(cls, v):
+        names = [x.name.casefold() for x in v]
+        if repeated := next((x.name for x in v if names.count(x.name.casefold()) > 1), None):
+            raise ValueError(f"{repeated!r} is listed twice")
+        return v
 
     @field_validator("recording_notice", "ai_disclosure", mode="before")
     @classmethod
@@ -101,12 +144,21 @@ class BusinessConfig(BaseModel):
         return self
 
 
-def load_business(db: Database, path: str | Path) -> Business:
+# Usually set in the owner app; a YAML file that doesn't mention them leaves them alone.
+APP_FIELDS = {"spanish", "record_calls", "max_minutes", "keep_days", "spots", "offers", "menu"}
+
+
+def load_business(db: Database, path: str | Path, replace: bool = True) -> Business:
+    """Add or update a business. With replace off, one that was changed in the owner app is left as it is."""
     cfg = BusinessConfig(**yaml.safe_load(Path(path).read_text(encoding="utf-8")))
     with db.session() as s:
         b = s.scalar(select(Business).where(Business.slug == cfg.slug)) or Business(slug=cfg.slug)
+        if b.edited_at and not replace:
+            return b
         for key, value in cfg.model_dump().items():
-            setattr(b, key, value)
+            if not (b.id and key in APP_FIELDS and key not in cfg.model_fields_set):
+                setattr(b, key, value)
+        b.edited_at = None
         s.add(b)
     return b
 
@@ -168,7 +220,55 @@ def render_system_prompt(b: Business) -> str:
         "ai_disclosure_or_empty": b.ai_disclosure.get(lang, ""),
     }
     # Single pass, so braces inside a business's own text are never expanded.
-    return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], text)
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], text) + _extras(b)
+
+
+def money(n: float) -> str:
+    return f"${n:.0f}" if n == int(n) else f"${n:.2f}"
+
+
+def _extras(b: Business) -> str:
+    """What the owner switched on in the app."""
+    out = []
+    if not b.spanish:
+        out.append("LANGUAGE\nSpeak only English on this line. If the caller can't, offer to transfer to staff or take a message.")
+    if offers := [o for o in b.offers if o["on"]]:
+        out.append("OFFERS\nYou may suggest one of these, at most once per call, when its moment comes up naturally. "
+                   "Take no for an answer. Stay close to the words given.\n" + "\n".join(
+                       f'- {o["when"]}: "{o["says"]}"' + (f' It costs {money(o["price"])}.' if o["price"] else "")
+                       for o in offers))
+    if b.type == "restaurant" and b.menu:
+        out.append("PICKUP MENU\nYou can take orders for pickup today from this menu only, whatever KNOWLEDGE says about "
+                   "takeout. Get the items, any note such as an allergy, a pickup time and a name. Call propose_order, read "
+                   "everything back with the total, and call confirm_order only after a yes. They pay at pickup: never take "
+                   "a card number.\n" + "\n".join(f'- {x["name"]} {money(x["price"])}' for x in b.menu))
+    return "".join(f"\n{x}\n" for x in out)
+
+
+# ---- Knowledge as topics, which is how the owner app shows it ---------------------------
+
+_HEADING = re.compile(r"# (.+)|([A-Z][A-Z0-9 ,&'/-]+(?:\(.*\))?):?")
+
+
+def topics(knowledge: str) -> list[dict]:
+    """Split on "# Title" lines, or on the ALL CAPS headings used in the YAML files."""
+    out = []
+    for line in filter(None, (x.strip() for x in knowledge.splitlines())):
+        if m := _HEADING.fullmatch(line):
+            out.append({"title": (m[1] or m[2].capitalize()).strip(), "detail": []})
+            continue
+        if not out:
+            out.append({"title": "General", "detail": []})
+        out[-1]["detail"].append(line.removeprefix("- "))
+    return [{"title": t["title"], "detail": "\n".join(t["detail"])} for t in out]
+
+
+def knowledge_text(items: list[dict]) -> str:
+    out = []
+    for t in items:
+        out.append("# " + " ".join(t["title"].split()))
+        out += [f"- {x.strip().removeprefix('- ')}" for x in t["detail"].splitlines() if x.strip()]
+    return "\n".join(out)
 
 
 def render_call_context(b: Business, now: datetime, caller_number: str, history: str,

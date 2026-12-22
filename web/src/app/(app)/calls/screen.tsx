@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Phone, Search, SearchX } from "lucide-
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useBusiness } from "@/components/app/business-context";
-import { LanguageBadge, OutcomeChip } from "@/components/app/chips";
+import { LanguageBadge, OutcomeChip, TestChip } from "@/components/app/chips";
 import { PageHeader } from "@/components/app/page-header";
 import { EmptyState, ErrorState } from "@/components/app/states";
 import { CallDetailSheet } from "@/components/calls/call-detail";
@@ -30,8 +30,8 @@ const value = (c: Call, key: SortKey): string | number =>
 
 export default function CallsPage() {
   const { business } = useBusiness();
-  const calls = useCalls(business.id);
-  const bookings = useBookings(business.id);
+  const calls = useCalls(business);
+  const bookings = useBookings(business);
   const [range, setRange] = useState("7");
   const [outcome, setOutcome] = useState("all");
   const [language, setLanguage] = useState("all");
@@ -75,7 +75,7 @@ export default function CallsPage() {
         <EmptyState
           icon={Phone} title="No calls yet"
           body="Once your phone is forwarded, every answered call is listed here with a recording and a one-line summary."
-          action={<Button asChild><Link href="/settings">Set up call forwarding</Link></Button>}
+          action={<Button asChild><Link href="/test-call">Test your assistant</Link></Button>}
         />
       ) : (
         <>
@@ -97,7 +97,7 @@ export default function CallsPage() {
               <SelectTrigger aria-label="Outcome" className="w-44"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All outcomes</SelectItem>
-                {(Object.keys(outcomeLabel) as Outcome[]).map((o) => <SelectItem key={o} value={o}>{outcomeLabel[o]}</SelectItem>)}
+                {(Object.keys(outcomeLabel) as Outcome[]).filter((o) => business.demo || o !== "saved").map((o) => <SelectItem key={o} value={o}>{outcomeLabel[o]}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={language} onValueChange={setLanguage}>
@@ -157,7 +157,7 @@ export default function CallsPage() {
                             {formatCallTime(c.startedAt)}
                           </button>
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">{c.caller}</td>
+                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">{c.caller} {c.test && <TestChip />}</td>
                         <td className="px-4 py-3"><span className="inline-flex items-center gap-2"><LanguageBadge language={c.language} /><span className="text-muted-foreground max-lg:hidden" aria-hidden>{languageName[c.language]}</span></span></td>
                         <td className="px-4 py-3"><OutcomeChip outcome={c.outcome} /></td>
                         <td className="px-4 py-3 text-right tabular-nums">{formatDuration(c.durationSec)}</td>
@@ -174,6 +174,7 @@ export default function CallsPage() {
                     <button type="button" onClick={() => setOpenId(c.id)} className="w-full rounded-xl border bg-card p-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       <span className="flex items-center gap-2">
                         <span className="font-medium tabular-nums">{c.caller}</span>
+                        {c.test && <TestChip />}
                         <LanguageBadge language={c.language} />
                         <span className="ml-auto text-xs text-muted-foreground tabular-nums">{formatDuration(c.durationSec)}</span>
                       </span>

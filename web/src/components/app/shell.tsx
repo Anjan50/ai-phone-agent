@@ -34,22 +34,22 @@ const nav = [
   { href: "/reservations", label: "Reservations", icon: CalendarDays },
   { href: "/follow-ups", label: "Follow-ups", icon: ListTodo },
   { href: "/settings", label: "Settings", icon: Settings },
-];
-
-// Designed but not built. Move an entry up into `nav` when its feature goes live.
-const previewNav = [
   { href: "/insights", label: "Insights", icon: ChartColumn },
   { href: "/test-call", label: "Test your assistant", icon: PhoneCall },
   { href: "/guests", label: "Guests", icon: UsersRound },
-  { href: "/messages", label: "Messages", icon: MessagesSquare },
   { href: "/orders", label: "Phone orders", icon: ShoppingBag, only: "restaurant" },
   { href: "/offers", label: "Offers", icon: Tag },
+];
+
+// Designed but not built, so shown in the demo only. Move an entry up into `nav` when its feature goes live.
+const previewNav = [
+  { href: "/messages", label: "Messages", icon: MessagesSquare },
   { href: "/roadmap", label: "Planned features", icon: ListChecks },
 ];
 
-function usePreviewNav() {
+function useNav() {
   const { business } = useBusiness();
-  return business.demo ? previewNav.filter((n) => !n.only || n.only === business.type) : [];
+  return { main: nav.filter((n) => !n.only || n.only === business.type), previews: business.demo ? previewNav : [] };
 }
 
 function LiveCount({ className }: { className?: string }) {
@@ -67,7 +67,7 @@ function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useStored<"yes" | "no">("hostline.sidebar", "no");
   const slim = collapsed === "yes";
-  const previews = usePreviewNav();
+  const { main, previews } = useNav();
   return (
     <aside
       className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col border-r bg-sidebar transition-[width] duration-200 md:flex", slim ? "w-[68px]" : "w-60")}
@@ -82,7 +82,7 @@ function Sidebar() {
         <BusinessSwitcher compact={slim} />
       </div>
       <nav className="mt-4 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-1">
-        {[...nav, ...(previews.length ? [null, ...previews] : [])].map((item) => {
+        {[...main, ...(previews.length ? [null, ...previews] : [])].map((item) => {
           if (!item) return slim ? <hr key="previews" className="my-2" /> : <p key="previews" className="mt-5 mb-1 px-2.5 text-xs text-muted-foreground">Preview, not built yet</p>;
           const { href, label, icon: Icon } = item;
           const active = pathname.startsWith(href);
@@ -125,12 +125,12 @@ function Sidebar() {
 
 function MobileNav() {
   const pathname = usePathname();
-  const main = nav.slice(4);
-  const more = [...main, ...usePreviewNav()];
+  const { main, previews } = useNav();
+  const more = [...main.slice(4), ...previews];
   const inMore = more.some((n) => pathname.startsWith(n.href));
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Main">
-      {nav.slice(0, 4).map(({ href, label, icon: Icon }) => {
+      {main.slice(0, 4).map(({ href, label, icon: Icon }) => {
         const active = pathname.startsWith(href);
         return (
           <Link
@@ -152,7 +152,7 @@ function MobileNav() {
         <DropdownMenuContent align="end" side="top" className="w-60">
           {more.map(({ href, label, icon: Icon }, i) => (
             <Fragment key={href}>
-              {i === main.length && <><DropdownMenuSeparator /><DropdownMenuLabel>Preview, not built yet</DropdownMenuLabel></>}
+              {i === main.length - 4 && <><DropdownMenuSeparator /><DropdownMenuLabel>Preview, not built yet</DropdownMenuLabel></>}
               <DropdownMenuItem asChild className="h-10"><Link href={href}><Icon aria-hidden /> {label}</Link></DropdownMenuItem>
             </Fragment>
           ))}

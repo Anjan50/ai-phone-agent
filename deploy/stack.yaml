@@ -8,7 +8,6 @@ Parameters:
   SubnetId: {Type: "AWS::EC2::Subnet::Id"}
   VpcId: {Type: "AWS::EC2::VPC::Id"}
   AlertEmail: {Type: String, Default: ""}
-  RecordingDays: {Type: Number, Default: 90}
   GitHubRepo: {Type: String, Default: ""}    # OWNER@id/NAME@id, see docs/aws.md; blank for no deploy role
 Conditions:
   HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
@@ -23,7 +22,7 @@ Resources:
       PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
       LifecycleConfiguration:
         Rules:
-          - {Id: recordings, Status: Enabled, Prefix: calls/, ExpirationInDays: !Ref RecordingDays}
+          # Recordings have no rule here: the app deletes them when each business's own limit says so.
           - {Id: backups, Status: Enabled, Prefix: backups/, ExpirationInDays: 30}
           - {Id: releases, Status: Enabled, Prefix: releases/, ExpirationInDays: 30}
   BucketPolicy:
@@ -54,7 +53,7 @@ Resources:
                 Action: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
                 Resource: ["arn:aws:bedrock:*::foundation-model/anthropic.*", !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"]
               - {Effect: Allow, Action: ["polly:SynthesizeSpeech", "transcribe:StartStreamTranscription"], Resource: "*"}
-              - {Effect: Allow, Action: ["s3:GetObject", "s3:PutObject"], Resource: !Sub "${Bucket.Arn}/*"}
+              - {Effect: Allow, Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: !Sub "${Bucket.Arn}/*"}
               - {Effect: Allow, Action: "s3:ListBucket", Resource: !GetAtt Bucket.Arn}
               - {Effect: Allow, Action: "ssm:GetParameter", Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/env"}
               - {Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: !GetAtt LogGroup.Arn}
