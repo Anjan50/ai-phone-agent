@@ -16,7 +16,7 @@
 </section>
 <aside>
   {% for k in call.bookings %}<h2>Booking</h2><p>{{ booking_text(b.type, k, "en") }}</p><p class="muted small">{{ k.status|capitalize }}. Text to {{ k.phone|phone }}: {{ k.sms_status or "not sent" }}</p>{% endfor %}
-  {% for m in call.messages %}<h2>Message</h2><p>{{ m.body }}</p><p class="muted small">{{ m.name }}, {{ m.callback_number|phone }}</p>{% endfor %}
+  {% for m in call.messages %}<h2>{{ {"urgent": "Urgent message", "group": "Group inquiry"}.get(m.kind, "Message") }}</h2><p>{{ m.body }}</p><p class="muted small">{{ m.name }}, {{ m.callback_number|phone }}</p>{% endfor %}
   {% if call.transfer_reason %}<h2>Transfer</h2><p>{{ call.transfer_reason }}</p><p class="muted small">{{ "Staff picked up." if call.staff_accepted else "Staff did not pick up." }}</p>{% endif %}
   <h2>Estimated cost</h2>
   <dl>{% for key, label in [("llm","Language model"),("stt","Speech to text"),("tts","Voice"),("phone","Phone line"),("sms","Texts"),("transfer","Transfer")] %}{% if call.cost_breakdown.get(key) %}<dt>{{ label }}</dt><dd>${{ "%.4f"|format(call.cost_breakdown[key]) }}</dd>{% endif %}{% endfor %}<dt><b>Total</b></dt><dd><b>${{ "%.4f"|format(call.cost_usd) }}</b></dd></dl>

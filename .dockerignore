@@ -7,5 +7,6 @@ businesses/private
 __pycache__
 deploy
 docs
+web
 .github
 .claude

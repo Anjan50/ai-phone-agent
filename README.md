@@ -35,6 +35,14 @@ phone quality in `data/voices`, so the owner can pick by ear (costs a few cents 
 2. [Call forwarding by carrier](docs/forwarding.md)
 3. [Running it on AWS](docs/aws.md)
 
+## Follow-ups
+
+Messages callers leave become a to-do list in the owner app (`web/`): urgent first, then groups, then the rest.
+The assistant picks the kind when it takes the message. If `notify_number` is set, staff get a text for every
+message, and urgent ones start with "URGENT". To see the list, run the backend on port 8000, then
+`npm install` and `npm run dev -- --port 3100` in `web/`, open http://localhost:3100/follow-ups and sign in with
+`ADMIN_PASSWORD`. Set `BACKEND_URL` when the backend runs somewhere else.
+
 ## Add a business
 
 Copy an example to `businesses/private/` (ignored by git), fill it in, and `load` it. Load again after any edit; the next

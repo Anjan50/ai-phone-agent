@@ -64,25 +64,32 @@ async def login_form(request: Request):
     return page(request, "login.html", error="")
 
 
-@router.post("/login")
-async def login(request: Request, password: str = Form()):
+async def check_password(request: Request, password: str) -> tuple[int, str]:
+    """Signs the browser in, or returns the status and the reason it can't."""
     expected = request.app.state.service.settings.admin_password
     who, now = request.client.host if request.client else "", time.monotonic()
     # One password guards callers' details, so slow down guessing: 5 misses, then a 15-minute wait.
     failures = request.app.state.login_failures
     recent = [t for t in failures.get(who, []) if now - t < 900]
     if len(recent) >= 5:
-        return templates.TemplateResponse(
-            request, "login.html", {"error": "Too many tries. Wait 15 minutes and try again."}, 429)
+        return 429, "Too many tries. Wait 15 minutes and try again."
     if not hmac.compare_digest(password.encode(), expected.encode()):
         if len(failures) > 10_000:
             failures.clear()
         failures[who] = [*recent, now]
         log.warning("failed dashboard sign-in")
-        return templates.TemplateResponse(request, "login.html", {"error": "That password isn't right."}, 401)
+        return 401, "That password isn't right."
     failures.pop(who, None)
     request.session.clear()
     request.session["user"] = "admin"
+    return 200, ""
+
+
+@router.post("/login")
+async def login(request: Request, password: str = Form()):
+    status, error = await check_password(request, password)
+    if error:
+        return templates.TemplateResponse(request, "login.html", {"error": error}, status)
     return RedirectResponse("/", 303)
 
 

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import ROOT, Settings, get_settings
-from .routes import dashboard, twilio
+from .routes import api, dashboard, twilio
 from .service import Service
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -52,6 +52,7 @@ def create_app(settings: Settings | None = None, service: Service | None = None)
                        same_site="lax", max_age=7 * 24 * 3600)
     app.mount("/static", StaticFiles(directory=ROOT / "app" / "static"), name="static")
     app.include_router(twilio.router)
+    app.include_router(api.router)
     app.include_router(dashboard.router)
 
     @app.exception_handler(dashboard.LoginNeeded)

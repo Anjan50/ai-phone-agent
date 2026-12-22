@@ -6,6 +6,7 @@ exact details were proposed first AND the caller has spoken since.
 import asyncio
 import datetime as dt
 import logging
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -39,10 +40,19 @@ class ConfirmBooking(_Args):
 
 
 class TakeMessage(_Args):
-    """Record a message for staff."""
+    """Record a message for staff. It goes on their follow-up list."""
     name: str = Field(max_length=100)
     callback_number: str = Field(max_length=40)
     message: str = Field(max_length=1000)
+    subject: str = Field("", max_length=100, description="What it's about, in English, under 8 words. "
+                                                         "Example: Left a grey jacket at lunch")
+    kind: Literal["message", "group", "urgent"] = Field(
+        "message", description="urgent: someone should act within the hour, such as a leak, a lockout, no heat, a "
+                               "safety worry, or a problem for a guest who is here now. group: a big party, event, "
+                               "catering or block of rooms. message: anything else.")
+    group_size: int | None = Field(None, ge=1, le=10_000, description="Group only: number of people, if given.")
+    group_when: str = Field("", max_length=100, description="Group only: the date or period, as the caller put it.")
+    group_occasion: str = Field("", max_length=100, description="Group only: such as catering, wedding, work crew.")
 
 
 class TransferToHuman(_Args):
@@ -138,11 +148,18 @@ class Toolbox:
         return result
 
     async def _take_message(self, a: TakeMessage) -> str:
-        m = Message(business_id=self.b.id, call_id=self.call_id, name=a.name,
-                    callback_number=normalize_phone(a.callback_number) or a.callback_number, body=a.message)
+        number = normalize_phone(a.callback_number)
+        if not number and sum(c.isdigit() for c in a.callback_number) < 7:  # "the number I'm calling from"
+            number = self.caller
+        facts = {"size": a.group_size, "when": a.group_when.strip(), "occasion": a.group_occasion.strip()}
+        m = Message(business_id=self.b.id, call_id=self.call_id, name=a.name.strip(),
+                    callback_number=number or a.callback_number, body=a.message, kind=a.kind,
+                    subject=a.subject.strip(),
+                    facts={k: v for k, v in facts.items() if v} if a.kind == "group" else {})
         await asyncio.to_thread(self.store.save_message, m)
         self.messages.append(m)
-        self._notify(f"Phone message from {m.name or 'a caller'} ({m.callback_number}): {m.body}")
+        prefix = {"urgent": "URGENT. ", "group": "Group inquiry. "}.get(m.kind, "")
+        self._notify(f"{prefix}Phone message from {m.name or 'a caller'} ({m.callback_number}): {m.body}")
         return "Message saved for staff."
 
     async def _transfer_to_human(self, a: TransferToHuman) -> str:

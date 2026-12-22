@@ -153,7 +153,8 @@ class _Turn:
         if asked == "msg_phone":
             digits = re.sub(r"\D", "", said)
             return "", ("take_message", {"name": self.slots["msg_name"][:100], "message": self.slots["msg_body"][:1000],
-                                         "callback_number": digits if len(digits) >= 7 else "the number they called from"})
+                                         "callback_number": digits if len(digits) >= 7 else "the number they called from",
+                                         **self._sort_message(self.slots["msg_body"].lower())})
         if re.search(r"\b(message|call me back|mensaje|recado)\b", t):
             return self.ask("msg_name")
         if re.search(r"\b(person|human|manager|staff|someone|complain\w*|refund|persona real|gerente|encargado|personal|"
@@ -177,6 +178,15 @@ class _Turn:
                 return self.ask("change")
             return self._next_step()
         return self.ask("help") if len(t.split()) < 3 else self._answer(t, asked)
+
+    @staticmethod
+    def _sort_message(t: str) -> dict:
+        if re.search(r"\b(urgent|emergency|leak\w*|flood\w*|locked out|smoke|no heat|not cooling|no hot water|"
+                     r"urgente|emergencia|fuga|humo|sin calefacción|sin agua)\b", t):
+            return {"kind": "urgent"}
+        if re.search(r"\b(catering|wedding|party|event|group|crew|boda|fiesta|evento|grupo)\b", t):
+            return {"kind": "group", "group_size": _find_count(t, r"\w*\s?(?:people|guests?|of us|personas?)", False)}
+        return {}
 
     def _wants_booking(self, t: str) -> bool:
         return bool(re.search(r"\b(book|booking|reserv\w*|table|mesa|need a room|want a room|a room for|habitación para|"

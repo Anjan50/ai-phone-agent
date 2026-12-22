@@ -3,7 +3,8 @@ import re
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import joinedload
 
 from .business import is_open_at
 from .db import Booking, Business, Call, Caller, Database, Message, utcnow
@@ -190,6 +191,23 @@ class Store:
     def save_message(self, m: Message) -> None:
         with self.db.session() as s:
             s.add(m)
+
+    def follow_ups(self, business_slug: str, done_since: datetime) -> list[Message]:
+        """Every open message, plus those finished since `done_since`. Most urgent first, then newest."""
+        q = (select(Message).join(Business, Message.business_id == Business.id)
+             .where(Business.slug == business_slug,
+                    or_(Message.done_at.is_(None), Message.done_at >= done_since))
+             .options(joinedload(Message.call)).order_by(Message.created_at.desc()))
+        with self.db.session() as s:
+            rows = list(s.scalars(q))
+        return sorted(rows, key=lambda m: {"urgent": 0, "group": 1}.get(m.kind, 2))
+
+    def set_message_done(self, message_id: str, done: bool) -> bool:
+        with self.db.session() as s:
+            m = s.get(Message, message_id)
+            if m and done != bool(m.done_at):  # a second click keeps the first time
+                m.done_at = utcnow() if done else None
+        return m is not None
 
     # ---- Callers ----
     def caller(self, business_id: str, phone: str) -> Caller | None:

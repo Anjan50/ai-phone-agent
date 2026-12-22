@@ -5,7 +5,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text,
-                        TypeDecorator, UniqueConstraint, create_engine, text)
+                        TypeDecorator, UniqueConstraint, create_engine, inspect, text)
+from sqlalchemy.schema import CreateColumn
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from .config import ROOT
@@ -122,6 +123,11 @@ class Message(Base):
     callback_number: Mapped[str] = mapped_column(String(40), default="")
     body: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # Follow-up list. The server defaults fill in messages saved before these columns existed.
+    kind: Mapped[str] = mapped_column(String(20), default="message", server_default="message")  # message | group | urgent
+    subject: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    facts: Mapped[dict] = mapped_column(default=dict, server_default="{}")  # group: size, when, occasion
+    done_at: Mapped[datetime | None]
     call: Mapped[Call] = relationship(back_populates="messages")
 
 
@@ -149,7 +155,8 @@ class Database:
         """SQLite is for local work and gets the current tables. PostgreSQL gets versioned migrations,
         so an update never loses data. The lock stops two starting copies from migrating at once."""
         if self.engine.dialect.name == "sqlite":
-            return Base.metadata.create_all(self.engine)
+            Base.metadata.create_all(self.engine)
+            return self._add_missing_columns()
         from alembic import command
         from alembic.config import Config
         cfg = Config(str(ROOT / "alembic.ini"))
@@ -157,6 +164,15 @@ class Database:
             c.execute(text("SELECT pg_advisory_xact_lock(727274)"))
             cfg.attributes["connection"] = c
             command.upgrade(cfg, "head")
+
+    def _add_missing_columns(self) -> None:
+        """create_all skips tables that exist, so give an older local file the newer columns."""
+        have = {t: {c["name"] for c in inspect(self.engine).get_columns(t)} for t in Base.metadata.tables}
+        with self.engine.begin() as c:
+            for name, table in Base.metadata.tables.items():
+                for col in table.columns:
+                    if col.name not in have[name]:
+                        c.execute(text(f"ALTER TABLE {name} ADD COLUMN {CreateColumn(col).compile(self.engine)}"))
 
     def ping(self) -> None:
         with self.engine.connect() as c:
