@@ -1,0 +1,235 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-ok-ink: var(--ok-ink);
+  --color-pending: var(--pending);
+  --color-pending-soft: var(--pending-soft);
+  --color-pending-ink: var(--pending-ink);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-ink: var(--danger-ink);
+  --color-live: var(--live);
+  --color-live-soft: var(--live-soft);
+  --color-live-ink: var(--live-ink);
+  --color-free: var(--free);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-ink: var(--brand-ink);
+  --shadow-soft: 0 1px 2px rgb(13 46 42 / 0.05), 0 10px 28px -14px rgb(13 46 42 / 0.16);
+  --shadow-lift: 0 2px 4px rgb(13 46 42 / 0.06), 0 24px 48px -20px rgb(13 46 42 / 0.28);
+  --animate-live: live-pulse 1.8s ease-out infinite;
+  --animate-pop: pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-young), Georgia, serif;
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* ---------- Design tokens. Mirrored for the 3D map in src/lib/tokens.ts ---------- */
+:root {
+  /* Surfaces: neutral greys with a trace of green so they sit with the teal */
+  --background: #f4f6f5;
+  --foreground: #16211f;
+  --card: #ffffff;
+  --card-foreground: #16211f;
+  --popover: #ffffff;
+  --popover-foreground: #16211f;
+  /* Brand: pine teal */
+  --primary: #0f5c55;
+  --primary-foreground: #ffffff;
+  --brand-soft: #e3efed;
+  --brand-ink: #0c4a45;
+  --secondary: #eceeed;
+  --secondary-foreground: #16211f;
+  --muted: #eceeed;
+  --muted-foreground: #586663;
+  --accent: #e9eeec;
+  --accent-foreground: #16211f;
+  --destructive: #c93a3a;
+  --border: #dfe4e2;
+  --input: #cfd6d3;
+  --ring: #2f8f86;
+  /* Status: reserved, pending, missed, live, free */
+  --ok: #1f9d55;
+  --ok-soft: #e2f4ea;
+  --ok-ink: #14663a;
+  --pending: #d98e04;
+  --pending-soft: #fbefd6;
+  --pending-ink: #7d5200;
+  --danger: #d64545;
+  --danger-soft: #fbe6e6;
+  --danger-ink: #a02c2c;
+  --live: #2f6feb;
+  --live-soft: #e3ecfd;
+  --live-ink: #1c4db8;
+  --free: #c5ccc9;
+  --chart-1: #0f5c55;
+  --chart-2: #1f9d55;
+  --chart-3: #d98e04;
+  --chart-4: #2f6feb;
+  --chart-5: #d64545;
+  --radius: 0.75rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #16211f;
+  --sidebar-primary: #0f5c55;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e9eeec;
+  --sidebar-accent-foreground: #16211f;
+  --sidebar-border: #dfe4e2;
+  --sidebar-ring: #2f8f86;
+}
+
+.dark {
+  --background: #101615;
+  --foreground: #e9efed;
+  --card: #18201f;
+  --card-foreground: #e9efed;
+  --popover: #1c2524;
+  --popover-foreground: #e9efed;
+  --primary: #5cc4b8;
+  --primary-foreground: #06201d;
+  --brand-soft: #173330;
+  --brand-ink: #8fdcd2;
+  --secondary: #222c2a;
+  --secondary-foreground: #e9efed;
+  --muted: #222c2a;
+  --muted-foreground: #9aa8a5;
+  --accent: #232e2c;
+  --accent-foreground: #e9efed;
+  --destructive: #f07373;
+  --border: #2a3533;
+  --input: #364341;
+  --ring: #5cc4b8;
+  --ok: #3ccb7f;
+  --ok-soft: #153325;
+  --ok-ink: #84e2ae;
+  --pending: #f2b33d;
+  --pending-soft: #3a2c0d;
+  --pending-ink: #f7cd7c;
+  --danger: #f07373;
+  --danger-soft: #3d1c1c;
+  --danger-ink: #f7a8a8;
+  --live: #6b9bff;
+  --live-soft: #172746;
+  --live-ink: #a9c4ff;
+  --free: #45514e;
+  --chart-1: #5cc4b8;
+  --chart-2: #3ccb7f;
+  --chart-3: #f2b33d;
+  --chart-4: #6b9bff;
+  --chart-5: #f07373;
+  --sidebar: #141b1a;
+  --sidebar-foreground: #e9efed;
+  --sidebar-primary: #5cc4b8;
+  --sidebar-primary-foreground: #06201d;
+  --sidebar-accent: #232e2c;
+  --sidebar-accent-foreground: #e9efed;
+  --sidebar-border: #2a3533;
+  --sidebar-ring: #5cc4b8;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes live-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--live) 55%, transparent); }
+  100% { box-shadow: 0 0 0 9px transparent; }
+}
+@keyframes pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+@keyframes caret {
+  50% { opacity: 0; }
+}
+.caret::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: currentColor;
+  animation: caret 1s steps(1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Floor map: the blue ring around a table being booked, and the pop when it is confirmed. */
+@keyframes map-pulse {
+  0% { transform: scale(0.75); opacity: 0.9; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+.map-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: map-pulse 1.6s ease-out infinite;
+}
+.map-pop {
+  animation: pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
