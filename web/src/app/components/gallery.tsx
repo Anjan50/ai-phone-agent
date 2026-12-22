@@ -1,5 +1,6 @@
 "use client";
 
+import { DemoButton } from "@/components/app/demo-button";
 import { CalendarCheck, Inbox, Phone, PhoneMissed, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -66,7 +67,7 @@ export default function Gallery() {
       <header className="flex items-center justify-between py-6">
         <Link href="/" className="rounded-lg"><BrandLockup /></Link>
         <div className="flex items-center gap-2">
-          <Button asChild variant="ghost"><Link href="/dashboard">Open the app</Link></Button>
+          <DemoButton variant="ghost">Open the demo</DemoButton>
           <ThemeToggle />
         </div>
       </header>

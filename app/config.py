@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
 
     public_base_url: str = "http://localhost:8000"
+    owner_app_url: str = "http://localhost:3100"
     secret_key: str = ""
     admin_password: str = ""
     database_url: str = "sqlite:///data/app.db"

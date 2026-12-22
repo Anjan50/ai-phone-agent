@@ -3,14 +3,13 @@
 import { CheckCheck, CircleAlert, FlaskConical, MessageSquareText, Phone, RotateCcw, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { BackendSignIn } from "@/components/app/backend-sign-in";
 import { useBusiness } from "@/components/app/business-context";
 import { PageHeader } from "@/components/app/page-header";
 import { CardSkeleton, EmptyState, ErrorState } from "@/components/app/states";
 import { CallDetailSheet } from "@/components/calls/call-detail";
 import { Button } from "@/components/ui/button";
-import { useBackendCall, useFollowUps, useSetFollowUpDone } from "@/hooks/use-data";
-import { SignInNeeded, type FollowUp } from "@/lib/backend";
+import { useCall, useFollowUps, useSetFollowUpDone } from "@/hooks/use-data";
+import type { FollowUp } from "@/lib/backend";
 import { cn } from "@/lib/utils";
 
 const kinds = {
@@ -25,20 +24,16 @@ export default function FollowUpsScreen() {
   const save = useSetFollowUpDone(business);
   const [showDone, setShowDone] = useState(false);
   const [callId, setCallId] = useState<string | null>(null);
-  const call = useBackendCall(callId, business.timezone);
+  const call = useCall(callId, business);
 
   const all = query.data ?? [];
   const open = all.filter((f) => !f.done);
   const list = showDone ? all.filter((f) => f.done) : open;
-  const signIn = [query.error, call.error].some((e) => e instanceof SignInNeeded);
 
   const setDone = (item: FollowUp, done: boolean) =>
     save.mutate({ id: item.id, done }, {
       onSuccess: () => toast.success(done ? "Marked as done" : "Moved back to your list"),
-      onError: (e) => {
-        if (e instanceof SignInNeeded) return void query.refetch(); // which then asks for the password
-        toast.error("That wasn't saved", { description: "Check your connection and try again." });
-      },
+      onError: () => toast.error("That wasn't saved", { description: "Check your connection and try again." }),
     });
 
   return (
@@ -55,9 +50,8 @@ export default function FollowUpsScreen() {
           </div>
         }
       />
-      {signIn ? <BackendSignIn />
-        : query.isPending ? <div role="status"><CardSkeleton rows={5} /><span className="sr-only">Loading</span></div>
-        : !query.data ? <ErrorState what="Your follow-ups" hint="The phone agent isn't answering this screen. Check that it's running, then try again." onRetry={() => void query.refetch()} />
+      {query.isPending ? <div role="status"><CardSkeleton rows={5} /><span className="sr-only">Loading</span></div>
+        : !query.data ? <ErrorState what="Your follow-ups" hint="We couldn't reach your phone assistant. Check your connection and try again." onRetry={() => void query.refetch()} />
         : list.length === 0 ? (
           <EmptyState
             icon={CheckCheck} title={showDone ? "Nothing marked as done yet" : "You're all caught up"}

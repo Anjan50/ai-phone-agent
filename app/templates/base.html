@@ -10,7 +10,7 @@
 <header class="top">
   <a class="brand" href="/">Front desk</a>
   <nav>
-    {% for key, href, label in [("calls","/","Calls"),("bookings","/bookings","Bookings"),("businesses","/businesses","Businesses"),("simulator","/simulator","Simulator")] %}
+    {% for key, href, label in [("calls","/","Calls"),("bookings","/bookings","Bookings"),("businesses","/businesses","Businesses"),("accounts","/accounts","Accounts"),("simulator","/simulator","Simulator")] %}
     <a href="{{ href }}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>

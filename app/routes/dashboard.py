@@ -2,7 +2,6 @@
 import asyncio
 import hmac
 import logging
-import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -15,6 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from ..business import hours_text
 from ..config import ROOT
+from ..db import Call
 from ..phrases import booking_text
 from ..providers.simulated import SimMedia, TypedSTT
 from ..providers.telephony_twilio import LogSMS
@@ -47,7 +47,7 @@ class LoginNeeded(Exception):
 
 
 def login_required(request: Request) -> None:
-    if not request.session.get("user"):
+    if request.session.get("user") != "admin":  # owner sessions use another key and never open this
         raise LoginNeeded
 
 
@@ -64,38 +64,25 @@ async def login_form(request: Request):
     return page(request, "login.html", error="")
 
 
-async def check_password(request: Request, password: str) -> tuple[int, str]:
-    """Signs the browser in, or returns the status and the reason it can't."""
-    expected = request.app.state.service.settings.admin_password
-    who, now = request.client.host if request.client else "", time.monotonic()
-    # One password guards callers' details, so slow down guessing: 5 misses, then a 15-minute wait.
-    failures = request.app.state.login_failures
-    recent = [t for t in failures.get(who, []) if now - t < 900]
-    if len(recent) >= 5:
-        return 429, "Too many tries. Wait 15 minutes and try again."
-    if not hmac.compare_digest(password.encode(), expected.encode()):
-        if len(failures) > 10_000:
-            failures.clear()
-        failures[who] = [*recent, now]
-        log.warning("failed dashboard sign-in")
-        return 401, "That password isn't right."
-    failures.pop(who, None)
-    request.session.clear()
-    request.session["user"] = "admin"
-    return 200, ""
-
-
 @router.post("/login")
 async def login(request: Request, password: str = Form()):
-    status, error = await check_password(request, password)
-    if error:
-        return templates.TemplateResponse(request, "login.html", {"error": error}, status)
+    # One password guards every business, so slow down guessing: 5 misses, then a 15-minute wait.
+    guard, who = request.app.state.guard, f"admin {request.client.host if request.client else ''}"
+    if guard.blocked({who: 5}):
+        return templates.TemplateResponse(
+            request, "login.html", {"error": "Too many tries. Wait 15 minutes and try again."}, 429)
+    if not hmac.compare_digest(password.encode(), request.app.state.service.settings.admin_password.encode()):
+        guard.missed({who: 5})
+        log.warning("failed dashboard sign-in")
+        return templates.TemplateResponse(request, "login.html", {"error": "That password isn't right."}, 401)
+    guard.passed(who)
+    request.session["user"] = "admin"
     return RedirectResponse("/", 303)
 
 
 @router.post("/logout")
 async def logout(request: Request):
-    request.session.clear()
+    request.session.pop("user", None)
     return RedirectResponse("/login", 303)
 
 
@@ -125,12 +112,14 @@ async def call_detail(request: Request, call_id: str):
 
 @private.get("/calls/{call_id}/recording")
 async def recording(request: Request, call_id: str):
-    svc = request.app.state.service
-    call = await db(svc.store.call, call_id)
+    return await recording_response(request, await db(request.app.state.service.store.call, call_id))
+
+
+async def recording_response(request: Request, call: Call | None) -> Response:
     if not call or not call.recording_url:
         raise HTTPException(404)
     try:
-        wav = await db(svc.recordings.load, call.recording_url)
+        wav = await db(request.app.state.service.recordings.load, call.recording_url)
     except FileNotFoundError:
         raise HTTPException(404, "The recording file is missing.") from None
     headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
@@ -175,6 +164,47 @@ async def businesses(request: Request):
                 businesses=await db(request.app.state.service.store.businesses))
 
 
+async def accounts_page(request: Request, **ctx) -> Response:
+    return page(request, "accounts.html", tab="accounts", users=await db(request.app.state.accounts.all),
+                businesses=await db(request.app.state.service.store.businesses), **ctx)
+
+
+async def with_link(request: Request, user_id: str) -> Response:
+    accounts = request.app.state.accounts
+    token = await db(accounts.new_link, user_id)
+    if not token:
+        raise HTTPException(404)
+    # After "#", so the token never reaches a server log.
+    link = f"{request.app.state.service.settings.owner_app_url.rstrip('/')}/set-password#{token}"
+    return await accounts_page(request, link=link, link_email=(await db(accounts.get, user_id)).email)
+
+
+@private.get("/accounts")
+async def account_list(request: Request):
+    return await accounts_page(request)
+
+
+@private.post("/accounts")
+async def save_account(request: Request, email: str = Form(""), name: str = Form(""),
+                       business: list[str] = Form([])):
+    try:
+        user = await db(request.app.state.accounts.save, email, name, business)
+    except ValueError as e:
+        return await accounts_page(request, error=str(e))
+    return await accounts_page(request) if user.password_hash else await with_link(request, user.id)
+
+
+@private.post("/accounts/{user_id}/link")
+async def account_link(request: Request, user_id: str):
+    return await with_link(request, user_id)
+
+
+@private.post("/accounts/{user_id}/delete")
+async def delete_account(request: Request, user_id: str):
+    await db(request.app.state.accounts.delete, user_id)
+    return RedirectResponse("/accounts", 303)
+
+
 @private.get("/simulator")
 async def simulator(request: Request):
     return page(request, "simulator.html", tab="simulator",
@@ -186,7 +216,7 @@ async def simulator(request: Request):
 @router.websocket("/simulator/ws")
 async def simulator_ws(ws: WebSocket, business: str, caller: str = "", voice: int = 0):
     # Cookies travel with cross-site WebSockets, so check where the page came from.
-    if not ws.session.get("user") or urlparse(ws.headers.get("origin", "")).netloc != ws.headers.get("host"):
+    if ws.session.get("user") != "admin" or urlparse(ws.headers.get("origin", "")).netloc != ws.headers.get("host"):
         return await ws.close(1008)
     await ws.accept()
     svc = ws.app.state.service

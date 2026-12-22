@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block title %}Owner accounts{% endblock %}
+{% block body %}
+<div class="head"><h1>Owner accounts</h1></div>
+<p class="muted">Each person signs in to the owner app with their own email, and sees only the businesses you choose here.</p>
+{% if error %}<p class="problem" role="alert">{{ error }}</p>{% endif %}
+{% if link %}
+<section class="biz" role="status"><h2>Link for {{ link_email }}</h2>
+<p>Send this to them yourself. It lets whoever opens it choose the password, works once, and expires in 7 days. It won't be shown again.</p>
+<p><input class="wide" aria-label="Link" readonly value="{{ link }}"></p></section>
+{% endif %}
+{% for u in users %}
+<section class="biz"><h2>{{ u.name or u.email }}</h2>
+<dl><dt>Email</dt><dd>{{ u.email }}</dd>
+<dt>Businesses</dt><dd>{{ u.businesses|map(attribute="name")|join(", ") or "None" }}</dd>
+<dt>Status</dt><dd>{% if not u.password_hash %}Hasn't chosen a password yet{% elif u.last_login_at %}Last signed in {{ u.last_login_at.strftime("%b %d, %Y") }}{% else %}Ready{% endif %}</dd></dl>
+<form method="post" action="/accounts/{{ u.id }}/link"><button>{{ "New password link" if u.password_hash else "New setup link" }}</button></form>
+<details><summary>Remove this account</summary>
+<form method="post" action="/accounts/{{ u.id }}/delete"><p>They're signed out at once and can't sign in again. Calls and bookings stay.</p><button>Remove {{ u.email }}</button></form></details></section>
+{% else %}<p class="empty">No accounts yet.</p>{% endfor %}
+<section class="biz"><h2>Add or change an account</h2>
+<p class="muted">Use an email that's already listed to change that person's name or businesses.</p>
+<form method="post" action="/accounts" class="stack">
+<label for="email">Email</label><input id="email" name="email" type="email" required maxlength="254">
+<label for="name">Name</label><input id="name" name="name" required maxlength="100">
+<fieldset><legend>Businesses they can see</legend>
+{% for b in businesses %}<label class="check"><input type="checkbox" name="business" value="{{ b.id }}"> {{ b.name }}, {{ b.city }}</label>{% endfor %}</fieldset>
+<button class="primary">Save account</button></form></section>
+{% endblock %}

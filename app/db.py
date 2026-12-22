@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import (JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text,
+from sqlalchemy import (JSON, Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Table, Text,
                         TypeDecorator, UniqueConstraint, create_engine, inspect, text)
 from sqlalchemy.schema import CreateColumn
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
@@ -62,6 +62,27 @@ class Business(Base):
     hours: Mapped[dict] = mapped_column(default=dict)
     booking: Mapped[dict] = mapped_column(default=dict)
     knowledge: Mapped[str] = mapped_column(Text, default="")
+
+
+user_businesses = Table(
+    "user_businesses", Base.metadata,
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("business_id", ForeignKey("businesses.id", ondelete="CASCADE"), primary_key=True))
+
+
+class User(Base):
+    """Someone who signs in to the owner app. See accounts.py."""
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # always lower case
+    name: Mapped[str] = mapped_column(String(100), default="")
+    password_hash: Mapped[str] = mapped_column(String(200), default="")  # empty until they choose one
+    session_version: Mapped[int] = mapped_column(Integer, default=1)  # raising it signs them out everywhere
+    link_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    link_expires: Mapped[datetime | None]
+    last_login_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    businesses: Mapped[list[Business]] = relationship(secondary=user_businesses, lazy="selectin")
 
 
 class Call(Base):

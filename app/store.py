@@ -192,15 +192,19 @@ class Store:
         with self.db.session() as s:
             s.add(m)
 
-    def follow_ups(self, business_slug: str, done_since: datetime) -> list[Message]:
+    def follow_ups(self, business_id: str, done_since: datetime) -> list[Message]:
         """Every open message, plus those finished since `done_since`. Most urgent first, then newest."""
-        q = (select(Message).join(Business, Message.business_id == Business.id)
-             .where(Business.slug == business_slug,
+        q = (select(Message)
+             .where(Message.business_id == business_id,
                     or_(Message.done_at.is_(None), Message.done_at >= done_since))
              .options(joinedload(Message.call)).order_by(Message.created_at.desc()))
         with self.db.session() as s:
             rows = list(s.scalars(q))
         return sorted(rows, key=lambda m: {"urgent": 0, "group": 1}.get(m.kind, 2))
+
+    def message_business(self, message_id: str) -> str | None:
+        with self.db.session() as s:
+            return s.scalar(select(Message.business_id).where(Message.id == message_id))
 
     def set_message_done(self, message_id: str, done: bool) -> bool:
         with self.db.session() as s:

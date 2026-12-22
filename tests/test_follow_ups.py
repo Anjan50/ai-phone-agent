@@ -8,6 +8,7 @@ from app.db import Database, Message, utcnow
 from app.providers.llm_practice import _Turn
 
 from .conftest import CALLER, Phone, ScriptedLLM
+from .test_accounts import sign_in
 from .test_web import web  # noqa: F401  (fixture)
 
 
@@ -59,15 +60,10 @@ def test_api_lists_by_urgency_and_marks_done(web, svc, motel, restaurant):  # no
     group = add(svc, motel, "c", kind="group", created_at=now - timedelta(hours=1))
     add(svc, motel, "d", done_at=now - timedelta(days=60))  # finished long ago: left out
     add(svc, restaurant, "e")
-    assert web.get("/api/follow-ups?business=example-motel").status_code == 401
-    assert web.post(f"/api/follow-ups/{plain.id}", json={"done": True}).status_code == 401
-    assert web.get(f"/api/calls/{plain.call_id}").status_code == 401
-    assert web.get(f"/api/calls/{plain.call_id}/recording").status_code == 401
-    assert web.post("/api/login", json={"password": "nope"}).status_code == 401
-    assert web.post("/api/login", json={"password": "test-password"}).status_code == 200
+    sign_in(web, svc, motel)
 
     def rows():
-        return web.get("/api/follow-ups?business=example-motel").json()
+        return web.get(f"/api/follow-ups?business={motel.id}").json()
     assert [r["id"] for r in rows()] == [urgent.id, group.id, plain.id]
     assert rows()[0]["phone"] == CALLER and rows()[0]["test"] is False
 
@@ -81,13 +77,6 @@ def test_api_lists_by_urgency_and_marks_done(web, svc, motel, restaurant):  # no
     assert web.post("/api/follow-ups/nope", json={"done": True}).status_code == 404
     assert web.get(f"/api/calls/{plain.call_id}").json()["caller"] == CALLER
     assert web.get("/api/calls/nope").status_code == 404
-
-
-def test_api_shares_the_password_lockout(web):  # noqa: F811
-    for _ in range(5):
-        web.post("/api/login", json={"password": "nope"})
-    assert web.post("/api/login", json={"password": "test-password"}).status_code == 429
-    assert web.post("/login", data={"password": "test-password"}).status_code == 429
 
 
 @pytest.mark.parametrize("said,kind,size", [

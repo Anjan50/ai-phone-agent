@@ -39,9 +39,20 @@ phone quality in `data/voices`, so the owner can pick by ear (costs a few cents 
 
 Messages callers leave become a to-do list in the owner app (`web/`): urgent first, then groups, then the rest.
 The assistant picks the kind when it takes the message. If `notify_number` is set, staff get a text for every
-message, and urgent ones start with "URGENT". To see the list, run the backend on port 8000, then
-`npm install` and `npm run dev -- --port 3100` in `web/`, open http://localhost:3100/follow-ups and sign in with
-`ADMIN_PASSWORD`. Set `BACKEND_URL` when the backend runs somewhere else.
+message, and urgent ones start with "URGENT".
+
+## Owner accounts
+
+`ADMIN_PASSWORD` opens your own dashboard, which shows every business. Owners never get it. They sign in to the
+owner app in `web/` with their own email, and see only the businesses you give them.
+
+1. Run the backend on port 8000, then `npm install` and `npm run dev -- --port 3100` in `web/`.
+2. In your dashboard, open **Accounts**, add the person and tick their businesses.
+3. Send them the link it shows. They choose a password and are signed in. It works once, for 7 days.
+
+Forgotten password: press **New password link** and send that. Using it signs them out everywhere else. Removing an
+account signs them out at once. Set `OWNER_APP_URL` to the owner app's address, which the links start with, and
+`BACKEND_URL` when running or building `web/` if the backend isn't on this computer.
 
 ## Add a business
 

@@ -1,6 +1,7 @@
 import { Check, LayoutDashboard, PhoneForwarded, PhoneIncoming, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { BrandLockup } from "@/components/app/brand-mark";
+import { DemoButton } from "@/components/app/demo-button";
 import { FloorVisual, LanguagesVisual, LiveCallsVisual, RecordingVisual, TranscriptVisual } from "@/components/landing/feature-visuals";
 import { HeroDemo } from "@/components/landing/hero-demo";
 import { Drift, Reveal } from "@/components/landing/reveal";
@@ -63,7 +64,7 @@ export default function LandingPage() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button asChild size="lg" className="h-12 px-6 text-base"><Link href="/signup">Get started</Link></Button>
-              <Button asChild size="lg" variant="outline" className="h-12 bg-card px-6 text-base"><Link href="/dashboard">See a demo</Link></Button>
+              <DemoButton size="lg" variant="outline" className="h-12 bg-card px-6 text-base">See a demo</DemoButton>
             </div>
             <p className="mt-4 text-sm text-muted-foreground">Works with the phone number you already have.</p>
           </div>

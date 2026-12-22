@@ -1,17 +1,22 @@
 "use client";
 
-import { createContext, useContext, useMemo } from "react";
-import { useBusinesses } from "@/hooks/use-data";
-import { useStored } from "@/hooks/use-browser";
+import { useRouter } from "next/navigation";
+import { createContext, useContext, useEffect, useMemo } from "react";
+import { useHydrated, useStored } from "@/hooks/use-browser";
+import { useDemoBusinesses, useMe } from "@/hooks/use-data";
+import { useIsDemo } from "@/hooks/use-session";
+import { SignInNeeded } from "@/lib/backend";
 import type { Business } from "@/lib/types";
 
 interface Value {
   business: Business;
   businesses: Business[];
   choose: (id: string) => void;
+  person: { name: string; email: string };
 }
 
 const Ctx = createContext<Value | null>(null);
+const demoPerson = { name: "Rosa Méndez", email: "" };
 
 /** The location on screen. Everything in the owner app reads it from here. */
 export function useBusiness(): Value {
@@ -20,18 +25,34 @@ export function useBusiness(): Value {
   return value;
 }
 
+/** Loads the signed-in account, or the demo, and sends anyone who is in neither to the sign-in page. */
 export function BusinessProvider({ children, fallback }: {
   children: React.ReactNode;
-  fallback: (state: { isError: boolean; retry: () => void }) => React.ReactNode;
+  fallback: (props: { state: "loading" | "error" | "none"; retry: () => void }) => React.ReactNode;
 }) {
-  const query = useBusinesses();
+  const router = useRouter();
+  const hydrated = useHydrated();
+  const demo = useIsDemo();
+  const sample = useDemoBusinesses(hydrated && demo);
+  const me = useMe(hydrated && !demo);
+  const query = demo ? sample : me;
+  const list = demo ? sample.data : me.data?.businesses;
+  const person = demo ? demoPerson : me.data;
+  const signedOut = !demo && me.error instanceof SignInNeeded;
   const [storedId, setStoredId] = useStored<string>("hostline.business", "");
-  const value = useMemo(() => {
-    const list = query.data;
-    if (!list?.length) return null;
-    return { business: list.find((b) => b.id === storedId) ?? list[0], businesses: list, choose: setStoredId };
-  }, [query.data, storedId, setStoredId]);
 
-  if (!value) return <>{fallback({ isError: query.isError, retry: () => void query.refetch() })}</>;
+  useEffect(() => {
+    if (signedOut) router.replace("/login");
+  }, [signedOut, router]);
+
+  const value = useMemo(() => {
+    if (!list?.length || !person || signedOut) return null;
+    return { business: list.find((b) => b.id === storedId) ?? list[0], businesses: list, choose: setStoredId, person };
+  }, [list, person, signedOut, storedId, setStoredId]);
+
+  if (!value) {
+    const state = signedOut || query.isPending ? "loading" : list ? "none" : "error";
+    return <>{fallback({ state, retry: () => void query.refetch() })}</>;
+  }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

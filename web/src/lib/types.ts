@@ -5,8 +5,8 @@ export type SpotStatus = "free" | "reserved" | "pending" | "live";
 
 export interface Business {
   id: string;
-  /** The same location in the backend. Without it, features that use real data have nothing to show. */
-  slug?: string;
+  /** A made-up location from the demo. Real ones come from the signed-in account. */
+  demo?: boolean;
   name: string;
   type: BusinessType;
   city: string;

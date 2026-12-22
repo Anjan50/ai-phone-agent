@@ -15,15 +15,25 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   return r.json() as Promise<T>;
 }
 
-/** Signs this browser in to the backend. Returns what went wrong, or "" when it worked. */
-export async function signInToBackend(password: string): Promise<string> {
+export interface Me { email: string; name: string; businesses: Business[] }
+
+export const fetchMe = () => request<Me>("/me");
+
+/** Posts a sign-in form. `error` is what to tell the person, or "" when it worked. */
+async function submit(path: string, body: unknown): Promise<{ error: string; email?: string }> {
   try {
-    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
-    if (r.ok) return "";
-    if (r.status === 401 || r.status === 429) return ((await r.json()) as { error: string }).error;
+    const r = await fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const answer = (await r.json()) as { error?: string; email?: string };
+    if (typeof answer.error === "string") return { error: answer.error, email: answer.email };
   } catch { /* fall through: same message as a server that answers with an error */ }
-  return "The backend isn't answering. Check that it's running, then try again.";
+  return { error: "We couldn't reach the server. Check your connection and try again." };
 }
+
+export const signIn = (email: string, password: string) => submit("/login", { email, password });
+export const signOut = () => submit("/logout", {});
+/** Whose one-time link this is. */
+export const checkLink = (token: string) => submit("/link", { token });
+export const choosePassword = (token: string, password: string) => submit("/password", { token, password });
 
 export interface FollowUp {
   id: string;
@@ -65,8 +75,7 @@ function when(iso: string, timeZone: string): string {
 }
 
 export async function fetchFollowUps(business: Business): Promise<FollowUp[]> {
-  if (!business.slug) return [];
-  const rows = await request<FollowUpJson[]>(`/follow-ups?business=${encodeURIComponent(business.slug)}`);
+  const rows = await request<FollowUpJson[]>(`/follow-ups?business=${encodeURIComponent(business.id)}`);
   return rows.map(({ subject, phoneAsGiven, at, facts, ...f }) => ({
     ...f,
     title: subject || (f.detail.length <= 80 ? f.detail : `Message from ${f.who || "a caller"}`),

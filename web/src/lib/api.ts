@@ -1,11 +1,12 @@
 /**
- * Every read and write the screens make goes through this file.
- * Today each function answers from sample data. To go live, keep the signatures
- * and replace the bodies with fetch() calls to the backend.
+ * Sample data for the demo. Every screen still marked `demo` in lib/screens.ts reads from here only.
+ * To connect one, add its real calls to backend.ts, as Follow-ups does.
  */
 import { businesses } from "./mock/businesses";
 import { db, mockControls } from "./mock/db";
+import { followUps } from "./mock/follow-ups";
 import { floorPlans } from "./mock/floor-plans";
+import type { FollowUp } from "./backend";
 import type { PreviewData } from "./preview-types";
 import type { Booking, Business, Call, FloorPlan, Settings } from "./types";
 
@@ -54,18 +55,25 @@ export function savePreview(next: PreviewData): void {
   db.previews = db.previews.map((p) => (p.businessId === next.businessId ? next : p));
 }
 
+export const fetchFollowUps = (businessId: string): Promise<FollowUp[]> => respond(() => followUps[businessId] ?? []);
+
+/** Kept until the page is reloaded. */
+export async function setFollowUpDone(id: string, done: boolean): Promise<{ id: string; done: boolean }> {
+  for (const list of Object.values(followUps)) for (const f of list) if (f.id === id) f.done = done;
+  return { id, done };
+}
+
+export const fetchCall = (id: string): Promise<Call> =>
+  respond(() => {
+    const found = db.calls.find((c) => c.id === id);
+    if (!found) throw new Error("No such call");
+    return found;
+  });
+
 /** Stub: tell the assistant a fact while it is on a call. */
 export async function sendAssist(callId: string, text: string): Promise<{ ok: true }> {
   await pause(300);
   console.info(`[stub] assist for ${callId}: ${text}`);
-  return { ok: true };
-}
-
-/** Stub: sign in. Accepts anything that passes the form's own checks. */
-export async function signIn(email: string, password: string): Promise<{ ok: true }> {
-  await pause(700);
-  void email;
-  void password;
   return { ok: true };
 }
 

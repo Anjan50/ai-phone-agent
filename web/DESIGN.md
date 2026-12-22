@@ -13,7 +13,7 @@ npm run lint
 | Route | Screen |
 |---|---|
 | `/` | Landing page |
-| `/login`, `/signup` | Sign in, sign up, forgot password |
+| `/login`, `/signup`, `/set-password` | Sign in, how to get started, choose a password from a one-time link |
 | `/dashboard` | Stats, live strip, tonight's map, recent calls, first-run checklist |
 | `/live` | Live calls and the live transcript sheet |
 | `/calls` | Call log with filters and the detail drawer |
@@ -101,7 +101,7 @@ Everything the screens read goes through two layers. Replace the bodies; the scr
 | `useLiveCalls`, `useLiveTranscript` | `src/hooks/use-live.ts` | Nothing. They read the store, whatever feeds it. |
 | "Now" | `src/lib/clock.ts` | The real clock in the business's time zone. Today it returns a fixed sample moment (22 Dec 2026, 7:40 PM) so server and browser render the same thing. |
 | Sample data | `src/lib/mock/*` | Delete once the API is connected. |
-| Stubs | `signIn`, `sendAssist`, `previewVoice` in `src/lib/api.ts`; the SSO buttons in `components/app/auth-form.tsx` | Real authentication, the staff-assist endpoint, real voice samples. |
+| Stubs | `sendAssist`, `previewVoice` in `src/lib/api.ts` | The staff-assist endpoint, real voice samples. |
 | Recordings | `components/calls/audio-player.tsx` | An `<audio>` element and the real waveform. Playback is simulated and silent today. |
 | Demo menu | `components/app/demo-controls.tsx` and its use in `shell.tsx` | Delete. |
 
@@ -137,8 +137,10 @@ Seven features are screens only. Each carries a "Preview, not connected yet" ban
 
 **Follow-ups is built.** It is the pattern for the others: endpoints in `app/routes/api.py`, client in
 `src/lib/backend.ts`, hooks in `use-data.ts`. The rewrite in `next.config.ts` sends `/api/*` to `BACKEND_URL`
-(default `http://127.0.0.1:8000`). `slug` in `mock/businesses.ts` links a sample location to a backend one.
-It uses the backend's single dashboard password (`BackendSignIn`) until `/login` has real accounts.
+(default `http://127.0.0.1:8000`). 
+**Demo and real accounts are separate.** "See a demo" opens the made-up businesses (`demo: true`) with no account.
+A signed-in owner gets their own businesses from `/api/me` and never sees sample data: any screen not listed in
+`src/lib/screens.ts` says it isn't connected yet. Add its path there once its data is real.
 
 To ship one: build its endpoint, move its data out of `usePreview`, remove its `PreviewNotice`
 and its entry in `features.ts`, and move its link from `previewNav` to `nav` in `shell.tsx`.

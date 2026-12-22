@@ -9,16 +9,17 @@ import type { Business, Settings } from "@/lib/types";
 
 export const keys = {
   businesses: ["businesses"] as const,
+  me: ["me"] as const,
   calls: (id: string) => ["calls", id] as const,
   bookings: (id: string) => ["bookings", id] as const,
   floorPlans: (id: string) => ["floorPlans", id] as const,
   settings: (id: string) => ["settings", id] as const,
   preview: (id: string) => ["preview", id] as const,
   followUps: (id: string) => ["followUps", id] as const,
-  backendCall: (id: string) => ["backendCall", id] as const,
+  call: (id: string) => ["call", id] as const,
 };
 
-export const useBusinesses = () => useQuery({ queryKey: keys.businesses, queryFn: api.fetchBusinesses });
+export const useDemoBusinesses = (enabled: boolean) => useQuery({ queryKey: keys.businesses, queryFn: api.fetchBusinesses, enabled });
 export const useCalls = (id: string) => useQuery({ queryKey: keys.calls(id), queryFn: () => api.fetchCalls(id) });
 export const useBookings = (id: string) => useQuery({ queryKey: keys.bookings(id), queryFn: () => api.fetchBookings(id) });
 export const useFloorPlans = (id: string) => useQuery({ queryKey: keys.floorPlans(id), queryFn: () => api.fetchFloorPlans(id) });
@@ -35,17 +36,19 @@ export function useSaveSettings() {
 // Real data from the backend. Retrying can't fix a missing sign-in, so say so at once.
 const retry = (count: number, error: Error) => !(error instanceof backend.SignInNeeded) && count < 2;
 
-export const useFollowUps = (business: Business) =>
-  useQuery({ queryKey: keys.followUps(business.id), queryFn: () => backend.fetchFollowUps(business), retry, refetchInterval: 15_000 });
+export const useMe = (enabled: boolean) => useQuery({ queryKey: keys.me, queryFn: backend.fetchMe, retry, enabled });
 
-export const useBackendCall = (id: string | null, timezone: string) =>
-  useQuery({ queryKey: keys.backendCall(id ?? ""), queryFn: () => backend.fetchCall(id!, timezone), enabled: id !== null, retry });
+export const useFollowUps = (business: Business) =>
+  useQuery({ queryKey: keys.followUps(business.id), queryFn: () => (business.demo ? api.fetchFollowUps(business.id) : backend.fetchFollowUps(business)), retry, refetchInterval: business.demo ? false : 15_000 });
+
+export const useCall = (id: string | null, business: Business) =>
+  useQuery({ queryKey: keys.call(id ?? ""), queryFn: () => (business.demo ? api.fetchCall(id!) : backend.fetchCall(id!, business.timezone)), enabled: id !== null, retry });
 
 export function useSetFollowUpDone(business: Business) {
   const client = useQueryClient();
   const key = keys.followUps(business.id);
   return useMutation({
-    mutationFn: ({ id, done }: { id: string; done: boolean }) => backend.setFollowUpDone(id, done),
+    mutationFn: ({ id, done }: { id: string; done: boolean }) => (business.demo ? api : backend).setFollowUpDone(id, done),
     onSuccess: async ({ id, done }) => {
       await client.cancelQueries({ queryKey: key }); // an older list must not undo this
       client.setQueryData<FollowUp[]>(key, (list) => list?.map((f) => (f.id === id ? { ...f, done } : f)));

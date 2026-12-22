@@ -5,17 +5,19 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { keys } from "@/hooks/use-data";
 import { liveSource, liveStore } from "@/lib/live/store";
-import type { Booking, Call } from "@/lib/types";
+import type { Booking, Business, Call } from "@/lib/types";
 
 /**
  * Listens to the live stream for one business and keeps the rest of the app in step:
  * live calls go to the live store, finished calls and new bookings go into the cached lists,
  * and a booking raises a toast.
  */
-export function LiveProvider({ businessId, children }: { businessId: string; children: React.ReactNode }) {
+export function LiveProvider({ business, children }: { business: Business; children: React.ReactNode }) {
   const client = useQueryClient();
+  const { id: businessId, demo } = business;
 
   useEffect(() => {
+    if (!demo) return; // the only live stream so far is the made-up one
     const stop = liveSource.subscribe(businessId, (event) => {
       liveStore.apply(event);
       if (event.type === "booking.created") {
@@ -30,7 +32,7 @@ export function LiveProvider({ businessId, children }: { businessId: string; chi
       stop();
       liveStore.reset();
     };
-  }, [businessId, client]);
+  }, [businessId, client, demo]);
 
   return <>{children}</>;
 }

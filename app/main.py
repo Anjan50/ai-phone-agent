@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
+from .accounts import Accounts, Guard
 from .config import ROOT, Settings, get_settings
 from .routes import api, dashboard, twilio
 from .service import Service
@@ -47,7 +48,8 @@ def create_app(settings: Settings | None = None, service: Service | None = None)
             t.cancel()
 
     app = FastAPI(title="AI phone agent", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.service, app.state.live, app.state.login_failures = service, set(), {}
+    app.state.service, app.state.live = service, set()
+    app.state.accounts, app.state.guard = Accounts(service.db), Guard()
     app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=settings.cookie_secure,
                        same_site="lax", max_age=7 * 24 * 3600)
     app.mount("/static", StaticFiles(directory=ROOT / "app" / "static"), name="static")

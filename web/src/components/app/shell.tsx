@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  CalendarDays, ChartColumn, Ellipsis, LayoutDashboard, ListChecks, ListTodo, LogOut, MessagesSquare, PanelLeftClose, PanelLeftOpen,
-  Phone, PhoneCall, Radio, Settings, ShoppingBag, Tag, UsersRound,
+  CalendarDays, ChartColumn, Ellipsis, LayoutDashboard, ListChecks, ListTodo, MessagesSquare, PanelLeftClose, PanelLeftOpen,
+  Phone, PhoneCall, Radio, Settings, ShoppingBag, Store, Tag, UsersRound,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -15,13 +15,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useStored } from "@/hooks/use-browser";
 import { useLiveCalls } from "@/hooks/use-live";
+import { connected } from "@/lib/screens";
 import { cn } from "@/lib/utils";
+import { AccountMenu, SignOutButton } from "./account-menu";
 import { BrandLockup } from "./brand-mark";
 import { BusinessProvider, useBusiness } from "./business-context";
 import { BusinessSwitcher } from "./business-switcher";
 import { DemoControls } from "./demo-controls";
+import { NotConnected } from "./not-connected";
 import { LiveProvider } from "./live-provider";
-import { ErrorState } from "./states";
+import { EmptyState, ErrorState } from "./states";
 import { ThemeToggle } from "./theme-toggle";
 
 const nav = [
@@ -46,7 +49,7 @@ const previewNav = [
 
 function usePreviewNav() {
   const { business } = useBusiness();
-  return previewNav.filter((n) => !n.only || n.only === business.type);
+  return business.demo ? previewNav.filter((n) => !n.only || n.only === business.type) : [];
 }
 
 function LiveCount({ className }: { className?: string }) {
@@ -79,7 +82,7 @@ function Sidebar() {
         <BusinessSwitcher compact={slim} />
       </div>
       <nav className="mt-4 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-1">
-        {[...nav, null, ...previews].map((item) => {
+        {[...nav, ...(previews.length ? [null, ...previews] : [])].map((item) => {
           if (!item) return slim ? <hr key="previews" className="my-2" /> : <p key="previews" className="mt-5 mb-1 px-2.5 text-xs text-muted-foreground">Preview, not built yet</p>;
           const { href, label, icon: Icon } = item;
           const active = pathname.startsWith(href);
@@ -160,6 +163,7 @@ function MobileNav() {
 }
 
 function TopBar() {
+  const { business } = useBusiness();
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur md:px-8">
       <div className="md:hidden">
@@ -167,26 +171,9 @@ function TopBar() {
       </div>
       <MobileBusinessName />
       <div className="ml-auto flex items-center gap-1.5">
-        <DemoControls />
+        {business.demo && <DemoControls />}
         <ThemeToggle />
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            className="flex size-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-            aria-label="Your account"
-          >
-            RM
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel>
-              <span className="block text-sm font-medium text-foreground">Rosa Méndez</span>
-              <span className="block text-xs font-normal text-muted-foreground">Owner, sample account</span>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link href="/login"><LogOut aria-hidden /> Sign out</Link>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <AccountMenu />
       </div>
     </header>
   );
@@ -197,17 +184,19 @@ function MobileBusinessName() {
   return <p className="truncate text-sm font-semibold md:hidden">{business.name}</p>;
 }
 
-function ShellSkeleton({ isError, retry }: { isError: boolean; retry: () => void }) {
+function ShellFallback({ state, retry }: { state: "loading" | "error" | "none"; retry: () => void }) {
   return (
     <div className="flex min-h-dvh items-center justify-center p-6">
-      {isError ? (
-        <ErrorState what="Your locations" onRetry={retry} className="w-full max-w-md" />
+      {state === "error" ? (
+        <ErrorState what="Your account" hint="Check your connection and try again." onRetry={retry} className="w-full max-w-md" />
+      ) : state === "none" ? (
+        <EmptyState icon={Store} title="No business is linked to your account" body="Ask the person who set up your account to add yours." action={<SignOutButton />} className="w-full max-w-md" />
       ) : (
         <div role="status" className="w-full max-w-md space-y-3">
           <Skeleton className="h-8 w-40" />
           <Skeleton className="h-24 w-full" />
           <Skeleton className="h-24 w-full" />
-          <span className="sr-only">Loading your locations</span>
+          <span className="sr-only">Loading your account</span>
         </div>
       )}
     </div>
@@ -216,8 +205,9 @@ function ShellSkeleton({ isError, retry }: { isError: boolean; retry: () => void
 
 function Frame({ children }: { children: React.ReactNode }) {
   const { business } = useBusiness();
+  const pathname = usePathname();
   return (
-    <LiveProvider businessId={business.id}>
+    <LiveProvider business={business}>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground">
         Skip to content
       </a>
@@ -227,7 +217,7 @@ function Frame({ children }: { children: React.ReactNode }) {
           <TopBar />
           {/* Keyed by location, so switching location starts every screen fresh. */}
           <main id="main" key={business.id} className="mx-auto w-full max-w-[1320px] flex-1 px-4 pt-6 pb-24 md:px-8 md:pb-12">
-            {children}
+            {business.demo || connected(pathname) ? children : <NotConnected />}
           </main>
         </div>
       </div>
@@ -238,7 +228,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <BusinessProvider fallback={(state) => <ShellSkeleton {...state} />}>
+    <BusinessProvider fallback={(props) => <ShellFallback {...props} />}>
       <Frame>{children}</Frame>
     </BusinessProvider>
   );
