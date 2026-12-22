@@ -1,0 +1,30 @@
+# One small server for a pilot: app + PostgreSQL + automatic HTTPS.
+# .env needs DOMAIN and POSTGRES_PASSWORD (letters and digits only) as well as the usual settings.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://agent:${POSTGRES_PASSWORD:?set it in .env}@db:5432/agent
+      PUBLIC_BASE_URL: https://${DOMAIN:?set it in .env}
+      COOKIE_SECURE: "true"
+    volumes:
+      - data:/srv/data
+      - ./businesses:/srv/businesses:ro
+    depends_on:
+      db: {condition: service_healthy}
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment: {POSTGRES_USER: agent, POSTGRES_DB: agent, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U agent"], interval: 5s, retries: 10}
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:8000
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: [app]
+volumes: {data: {}, pg: {}, caddy: {}}

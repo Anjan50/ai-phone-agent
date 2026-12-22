@@ -1,0 +1,41 @@
+name: Tests
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_call:
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: {database: [sqlite, postgres]}
+    services:
+      db:
+        image: postgres:17
+        env: {POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+        env:
+          TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql+psycopg://postgres:test@localhost:5432/postgres' || '' }}
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the app with its database, as on the server
+        run: |
+          printf 'DOMAIN=localhost\nPOSTGRES_PASSWORD=test\nSECRET_KEY=%040d\nADMIN_PASSWORD=ci-password\nLLM_PROVIDER=practice\n' 1 > .env
+          docker compose up -d --build
+          for i in $(seq 30); do curl -skf https://localhost/healthz && ok=1 && break; sleep 2; done
+          [ "$ok" = 1 ] || { docker compose logs; exit 1; }
+          docker compose exec -T app python -m app.cli load businesses/example-motel.yaml
+          docker compose restart app && sleep 8 && curl -skf https://localhost/healthz
+          docker compose exec -T db pg_dump -U agent -Fc agent | docker compose exec -T db pg_restore --list | grep -q businesses

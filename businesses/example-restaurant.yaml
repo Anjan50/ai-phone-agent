@@ -1,0 +1,44 @@
+# Fictional sample. See example-motel.yaml for what each field means.
+slug: example-restaurant
+name: Casa Verde
+type: restaurant
+city: San Antonio, Texas
+timezone: America/Chicago
+address: 200 Example Street, San Antonio, TX
+phone_number: "+12105550100"
+agent_number: "+12105550199"
+forward_to_human_number: "+12105550111"
+notify_number: ""
+forwarding_mode: staff_first
+staff_ring_by: app
+ring_delay_seconds: 15
+language_default: en
+voice_id: ""
+voice_id_es: ""
+recording_notice: {en: "This call may be recorded.", es: "Esta llamada puede ser grabada."}
+ai_disclosure: {en: "I'm an automated assistant.", es: "Soy un asistente automático."}
+hours:
+  mon: closed
+  tue: ["11:00-22:00"]
+  wed: ["11:00-22:00"]
+  thu: ["11:00-22:00"]
+  fri: ["11:00-23:00"]
+  sat: ["11:00-23:00"]
+  sun: ["11:00-21:00"]
+booking:
+  max_size: 8                      # larger parties go to staff
+  max_days_ahead: 60
+  capacity: 30                     # seats the AI may fill per seating window
+  seating_minutes: 90
+  last_seating_minutes_before_close: 60
+knowledge: |
+  MENU HIGHLIGHTS
+  - Enchiladas verdes $15, carne asada plate $22, vegetarian tamales $14, kids' plate $8
+  - Vegetarian and gluten-free options available. Kitchen uses peanuts and tree nuts.
+  SEATING
+  - Indoor dining and a covered patio. Window tables on request, not guaranteed.
+  - Tables are held for 15 minutes.
+  PARKING AND DIRECTIONS
+  - Free lot behind the building, entrance on Example Street.
+  TAKEOUT
+  - Takeout orders are not taken by the phone assistant; offer to transfer to staff.

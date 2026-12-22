@@ -1,0 +1,7 @@
+# Added on the server only: send logs to CloudWatch.
+x-logs: &logs
+  logging: {driver: awslogs, options: {awslogs-group: "${LOG_GROUP}", awslogs-region: "${LOG_REGION}", tag: "{{.Name}}", mode: non-blocking}}
+services:
+  app: *logs
+  db: *logs
+  caddy: *logs

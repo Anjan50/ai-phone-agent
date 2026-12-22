@@ -1,0 +1,21 @@
+# Press "Run workflow" to release main. Not automatic, so a push never interrupts a business's calls.
+# No AWS keys are stored: GitHub gets a short-lived role that can only release.
+name: Deploy
+on: workflow_dispatch
+permissions: {contents: read, id-token: write}
+concurrency: {group: deploy, cancel-in-progress: false}
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with: {role-to-assume: "${{ vars.AWS_DEPLOY_ROLE_ARN }}", aws-region: us-east-2, role-duration-seconds: 3600}
+      - run: pip install boto3 && python deploy/deploy.py release

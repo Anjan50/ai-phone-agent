@@ -1,0 +1,15 @@
+{% extends "base.html" %}{% block title %}Simulator{% endblock %}
+{% block body %}
+<div class="head"><h1>Simulator</h1></div>
+<p class="muted">Type what a caller would say, in English or Spanish. {% if not practice %}This uses the real assistant and booking rules, so it needs a language model key. {% endif %}No phone call is made and no text is sent. Bookings made here are saved and use up space; cancel them afterwards.</p>
+{% if practice %}<p class="problem"><b>Practice mode: simple rules, not the real AI.</b> Use short, plain sentences. Bookings, messages and the dashboard work as they will for real; the conversation will be much more natural with the real AI.</p>{% endif %}
+<form id="setup" class="filters">
+  <select id="biz" aria-label="Business">{% for b in businesses %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select>
+  <label>Caller ID <input id="from" value="+15205550142" size="14"></label>
+  <label><input type="checkbox" id="voice"> Read replies aloud</label>
+  <button class="primary" id="go" {{ "disabled" if not businesses }}>Call</button>
+</form>
+<section id="log" aria-live="polite"></section>
+<form id="talk" class="talk" hidden><input id="text" aria-label="Say something" placeholder="I'd like a room for Friday" autocomplete="off"><button class="primary">Say</button><button type="button" id="bye">Hang up</button></form>
+<script src="/static/simulator.js"></script>
+{% endblock %}

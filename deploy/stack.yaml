@@ -1,0 +1,180 @@
+# Everything the app needs in AWS: one small server, a private bucket, logs, alerts, and a GitHub deploy role.
+# Create or update it with: python deploy/deploy.py up
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AI phone agent (single server)
+Parameters:
+  ImageId: {Type: "AWS::EC2::Image::Id"}     # fixed at creation: changing it replaces the server
+  InstanceType: {Type: String, Default: t4g.small}
+  SubnetId: {Type: "AWS::EC2::Subnet::Id"}
+  VpcId: {Type: "AWS::EC2::VPC::Id"}
+  AlertEmail: {Type: String, Default: ""}
+  RecordingDays: {Type: Number, Default: 90}
+  GitHubRepo: {Type: String, Default: ""}    # OWNER@id/NAME@id, see docs/aws.md; blank for no deploy role
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  HasRepo: !Not [!Equals [!Ref GitHubRepo, ""]]
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption: {ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]}
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: recordings, Status: Enabled, Prefix: calls/, ExpirationInDays: !Ref RecordingDays}
+          - {Id: backups, Status: Enabled, Prefix: backups/, ExpirationInDays: 30}
+          - {Id: releases, Status: Enabled, Prefix: releases/, ExpirationInDays: 30}
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Statement:
+          - Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Bucket.Arn, !Sub "${Bucket.Arn}/*"]
+            Condition: {Bool: {"aws:SecureTransport": "false"}}
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties: {LogGroupName: !Sub "/${AWS::StackName}", RetentionInDays: 30}
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: sts:AssumeRole}]
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: app
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+                Resource: ["arn:aws:bedrock:*::foundation-model/anthropic.*", !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"]
+              - {Effect: Allow, Action: ["polly:SynthesizeSpeech", "transcribe:StartStreamTranscription"], Resource: "*"}
+              - {Effect: Allow, Action: ["s3:GetObject", "s3:PutObject"], Resource: !Sub "${Bucket.Arn}/*"}
+              - {Effect: Allow, Action: "s3:ListBucket", Resource: !GetAtt Bucket.Arn}
+              - {Effect: Allow, Action: "ssm:GetParameter", Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/env"}
+              - {Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: !GetAtt LogGroup.Arn}
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition: {StringEquals: {"cloudwatch:namespace": !Ref "AWS::StackName"}}
+  Profile: {Type: "AWS::IAM::InstanceProfile", Properties: {Roles: [!Ref Role]}}
+  SecurityGroup:                              # no SSH; use Session Manager
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web only
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds: [!Ref SecurityGroup]
+      IamInstanceProfile: !Ref Profile
+      DisableApiTermination: true             # the database lives here
+      CreditSpecification: {CPUCredits: standard}   # never bill for extra CPU bursts
+      MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 2}   # 2 lets the container use the role
+      BlockDeviceMappings: [{DeviceName: /dev/sda1, Ebs: {VolumeSize: 20, VolumeType: gp3, Encrypted: true}}]
+      Tags: [{Key: Name, Value: !Ref "AWS::StackName"}]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          fallocate -l 2G /swap && chmod 600 /swap && mkswap /swap && swapon /swap && echo '/swap none swap sw 0 0' >> /etc/fstab
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update && apt-get install -y docker.io docker-compose-v2 cron
+          snap install aws-cli --classic
+          mkdir -p /opt/phone-agent/releases
+          echo 'SHELL=/bin/bash
+          PATH=/snap/bin:/usr/local/bin:/usr/bin:/bin
+          7 * * * * root bash /opt/phone-agent/current/deploy/backup.sh ${Bucket} ${AWS::StackName} ${AWS::Region} 2>&1 | logger -t phone-agent-backup' > /etc/cron.d/phone-agent
+          touch /opt/phone-agent/ready
+  Address: {Type: "AWS::EC2::EIP", Properties: {Domain: vpc, InstanceId: !Ref Server}}
+  Alerts:
+    Type: AWS::SNS::Topic
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties: {TopicArn: !Ref Alerts, Protocol: email, Endpoint: !Ref AlertEmail}
+  ServerDown:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The server failed its health checks.
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Dimensions: [{Name: InstanceId, Value: !Ref Server}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+  ErrorCount:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '" ERROR "'
+      MetricTransformations: [{MetricNamespace: !Ref "AWS::StackName", MetricName: Errors, MetricValue: "1"}]
+  Errors:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The app logged an error. Look at the call in the dashboard, then the logs.
+      Namespace: !Ref AWS::StackName
+      MetricName: Errors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alerts]
+  BackupMissing:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: No database backup has succeeded for 3 hours.
+      Namespace: !Ref AWS::StackName
+      MetricName: BackupOk
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+  DeployRole:                                 # used only by the Deploy button in GitHub Actions; cannot read secrets
+    Type: AWS::IAM::Role
+    Condition: HasRepo
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: {Federated: !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"}
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: release
+          PolicyDocument:
+            Statement:
+              - {Effect: Allow, Action: "s3:PutObject", Resource: !Sub "${Bucket.Arn}/releases/*"}
+              - {Effect: Allow, Action: "ssm:SendCommand", Resource: [!Sub "arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Server}", !Sub "arn:aws:ssm:${AWS::Region}::document/AWS-RunShellScript"]}
+              - {Effect: Allow, Action: "ssm:GetCommandInvocation", Resource: "*"}
+              - {Effect: Allow, Action: "cloudformation:DescribeStacks", Resource: !Ref "AWS::StackId"}
+Outputs:
+  Bucket: {Value: !Ref Bucket}
+  Server: {Value: !Ref Server}
+  Address: {Value: !Ref Address}
+  DeployRole: {Condition: HasRepo, Value: !GetAtt DeployRole.Arn}

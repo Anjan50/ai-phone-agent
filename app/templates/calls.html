@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block title %}Calls{% endblock %}
+{% block body %}
+<div class="head"><h1>Calls</h1>
+  <p class="muted">Last 24 hours: {{ today[0] }} calls, about {{ today[1]|money }}. Last 30 days: {{ month[0] }} calls, about {{ month[1]|money }}.</p></div>
+<form class="filters" method="get">
+  <select name="business" aria-label="Business" data-autosubmit><option value="">All businesses</option>
+    {% for b in businesses %}<option value="{{ b.id }}" {{ "selected" if b.id == business }}>{{ b.name }}</option>{% endfor %}</select>
+  <select name="outcome" aria-label="Outcome" data-autosubmit><option value="">All outcomes</option>
+    {% for o in ["booked","info","transferred","dropped"] %}<option value="{{ o }}" {{ "selected" if o == outcome }}>{{ o|capitalize }}</option>{% endfor %}</select>
+</form>
+{% if calls %}
+<div class="scroll"><table>
+  <thead><tr><th>When</th><th>Caller</th><th>Outcome</th><th>Summary</th><th class="num">Length</th><th class="num">Est. cost</th></tr></thead>
+  <tbody>{% for c in calls %}
+  <tr>
+    <td class="nowrap"><a href="/calls/{{ c.id }}">{{ c.started_at|local(c.business.timezone) }}</a><small>{{ c.business.name }}</small></td>
+    <td class="nowrap">{{ c.caller_number|phone }}<small>{{ "Spanish" if c.language == "es" else "English" }}{% if c.simulated %}, simulated{% endif %}{% if c.flagged %}, <b class="warn">repeat caller</b>{% endif %}</small></td>
+    <td><span class="tag {{ c.outcome or 'live' }}">{{ (c.outcome or "in progress")|capitalize }}</span>{% if c.messages %}<small>Message left</small>{% endif %}</td>
+    <td class="wide">{{ c.summary or "—" }}{% if c.error %}<small class="warn">Had a technical problem</small>{% endif %}</td>
+    <td class="num" data-label="Length">{{ c.ai_seconds|duration }}</td><td class="num" data-label="Est. cost">{{ c.cost_usd|money }}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+<p class="pager">{% if p > 1 %}<a href="?business={{ business }}&outcome={{ outcome }}&p={{ p-1 }}">Newer</a>{% endif %}
+{% if more %}<a href="?business={{ business }}&outcome={{ outcome }}&p={{ p+1 }}">Older</a>{% endif %}</p>
+{% else %}<p class="empty">No calls here yet. Try one in the <a href="/simulator">simulator</a>.</p>{% endif %}
+{% endblock %}

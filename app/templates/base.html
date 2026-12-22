@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Front desk{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+{% if tab %}
+<header class="top">
+  <a class="brand" href="/">Front desk</a>
+  <nav>
+    {% for key, href, label in [("calls","/","Calls"),("bookings","/bookings","Bookings"),("businesses","/businesses","Businesses"),("simulator","/simulator","Simulator")] %}
+    <a href="{{ href }}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <form method="post" action="/logout"><button class="link">Sign out</button></form>
+</header>
+{% endif %}
+<main>{% block body %}{% endblock %}</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

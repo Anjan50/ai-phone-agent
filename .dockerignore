@@ -1,0 +1,11 @@
+.env
+.git
+.venv
+data
+tests
+businesses/private
+__pycache__
+deploy
+docs
+.github
+.claude

@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}Bookings{% endblock %}
+{% block body %}
+<div class="head"><h1>Bookings</h1></div>
+<form class="filters" method="get">
+  <select name="business" aria-label="Business" data-autosubmit><option value="">All businesses</option>
+    {% for b in businesses %}<option value="{{ b.id }}" {{ "selected" if b.id == business }}>{{ b.name }}</option>{% endfor %}</select>
+  <label><input type="checkbox" name="past" value="true" {{ "checked" if past }} data-autosubmit> Include past dates</label>
+</form>
+{% if bookings %}
+<div class="scroll"><table>
+  <thead><tr><th>Date</th><th>Guest</th><th>Details</th><th>Status</th><th>Text sent</th><th></th></tr></thead>
+  <tbody>{% for k in bookings %}
+  <tr class="{{ k.status }}">
+    <td class="nowrap">{{ k.date.strftime("%a %b %d, %Y") }}<small>{% if k.time %}{{ k.time }}, {% endif %}{{ k.business.name }}</small></td>
+    <td class="nowrap">{{ k.guest_name }}<small>{{ k.phone|phone }}</small></td>
+    <td class="wide">{% if k.business.type == "restaurant" %}Party of {{ k.party_size_or_nights }}{% else %}{{ k.party_size_or_nights }} night{{ "s" if k.party_size_or_nights != 1 }}{% if k.room_type %}, {{ k.room_type }}{% endif %}{% if k.guests %}, {{ k.guests }} guest{{ "s" if k.guests != 1 }}{% endif %}{% endif %}{% if k.special_requests %}<small>{{ k.special_requests }}</small>{% endif %}</td>
+    <td data-label="Status">{{ k.status|capitalize }}</td><td data-label="Text sent"><small>{{ k.sms_status or "—" }}</small></td>
+    <td class="nowrap"><a href="/calls/{{ k.call_id }}">Call</a>
+      <form class="inline" method="post" action="/bookings/{{ k.id }}/status"><input type="hidden" name="status" value="{{ 'cancelled' if k.status == 'confirmed' else 'confirmed' }}"><button class="link">{{ "Cancel" if k.status == "confirmed" else "Restore" }}</button></form></td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+<p class="muted small">Cancelling here frees the space for the assistant. It doesn't text the guest.</p>
+{% else %}<p class="empty">No {{ "" if past else "upcoming " }}bookings yet.</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,60 @@
+# Copy to businesses/private/<name>.yaml, fill in REAL details, then:
+#   python -m app.cli load businesses/private/<name>.yaml
+# Everything here is fictional. The agent treats `knowledge` as the only truth.
+slug: example-motel
+name: Desert Rose Motel
+type: motel                        # restaurant | motel
+city: Tucson, Arizona
+timezone: America/Phoenix
+address: 100 Example Road, Tucson, AZ
+
+phone_number: "+15205550100"       # the number callers already know (unchanged)
+agent_number: "+15205550199"       # the Twilio number that line forwards to
+forward_to_human_number: "+15205550111"  # staff line for transfers. NOT phone_number: that would loop
+notify_number: "+15205550111"      # gets a text for each booking/message; blank to disable
+
+# staff_first + carrier: the phone company forwards only unanswered calls (recommended)
+# staff_first + app:     all calls reach us; we ring staff for ring_delay_seconds, then AI answers
+# always_ai:             AI answers at once
+forwarding_mode: staff_first
+staff_ring_by: carrier             # carrier | app
+ring_delay_seconds: 20             # used when staff_ring_by is app; otherwise set at the carrier
+
+language_default: en
+voice_id: ""                       # blank = provider default from .env
+voice_id_es: ""
+
+# Verify the law where you operate. Blank disables a line.
+recording_notice: {en: "This call may be recorded.", es: "Esta llamada puede ser grabada."}
+ai_disclosure: {en: "I'm an automated assistant.", es: "Soy un asistente automático."}
+
+# Front-desk hours. "closed" or a list of HH:MM-HH:MM (may cross midnight).
+hours:
+  mon: ["07:00-23:00"]
+  tue: ["07:00-23:00"]
+  wed: ["07:00-23:00"]
+  thu: ["07:00-23:00"]
+  fri: ["07:00-23:00"]
+  sat: ["07:00-23:00"]
+  sun: ["07:00-23:00"]
+
+booking:
+  max_size: 14                     # most nights the AI may book; more goes to staff
+  max_days_ahead: 180
+  # Rooms per night the AI may sell. It only knows bookings IT took, so set this to the
+  # rooms you hold back for phone bookings, not your whole inventory. Blank = no check.
+  capacity: 3
+
+knowledge: |
+  ROOMS AND PRICES (per night, plus tax)
+  - Queen room, one queen bed, sleeps 2: $79
+  - Double queen room, two queen beds, sleeps 4: $95
+  All rooms have Wi-Fi, air conditioning, a mini fridge and free parking.
+  CHECK-IN AND CHECK-OUT
+  - Check-in from 3 PM, check-out by 11 AM. For arrival after 11 PM, ask staff.
+  POLICIES
+  - Free cancellation until 6 PM the day before arrival.
+  - Pets: up to two dogs, $15 per night each. No cats.
+  - No smoking in rooms. Payment is taken at check-in. Never take card numbers by phone.
+  DIRECTIONS
+  - Just off Example Road, next to the gas station.

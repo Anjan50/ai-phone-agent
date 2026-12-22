@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block title %}Businesses{% endblock %}
+{% block body %}
+<div class="head"><h1>Businesses</h1></div>
+<p class="muted">Edit the YAML file, then run <code>python -m app.cli load FILE</code>. Changes apply to the next call.</p>
+{% for b in businesses %}
+<section class="biz"><h2>{{ b.name }}</h2>
+<dl><dt>Type and place</dt><dd>{{ b.type|capitalize }}, {{ b.city }}</dd>
+<dt>Public number</dt><dd>{{ b.phone_number|phone }}</dd><dt>Forwards to</dt><dd>{{ b.agent_number|phone }}</dd>
+<dt>Staff line</dt><dd>{{ b.forward_to_human_number|phone if b.forward_to_human_number else "None. The assistant takes messages." }}</dd>
+<dt>Answering</dt><dd>{% if b.forwarding_mode == "always_ai" %}The assistant answers every call{% elif b.staff_ring_by == "app" %}Staff ring for {{ b.ring_delay_seconds }} seconds, then the assistant answers{% else %}The phone company forwards unanswered calls{% endif %}</dd>
+<dt>Hours</dt><dd>{{ hours_text(b) }}</dd>
+<dt>Recording notice</dt><dd>{{ b.recording_notice.get(b.language_default) or "Off" }}</dd>
+<dt>AI disclosure</dt><dd>{{ b.ai_disclosure.get(b.language_default) or "Off" }}</dd></dl>
+<details><summary>What the assistant knows</summary><pre>{{ b.knowledge }}</pre></details></section>
+{% else %}<p class="empty">None loaded. Run <code>python -m app.cli load businesses/example-motel.yaml</code>.</p>{% endfor %}
+{% endblock %}
