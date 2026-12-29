@@ -14,6 +14,8 @@ export interface Business {
   phone: string;
   /** Just signed up: no calls or bookings yet. Drives the first-run screens. */
   isNew?: boolean;
+  /** Test calls can be spoken: the server has free speech of its own. */
+  talk?: boolean;
 }
 
 export interface TranscriptLine {

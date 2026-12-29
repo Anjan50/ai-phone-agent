@@ -6,6 +6,7 @@ exact details were proposed first AND the caller has spoken since.
 import asyncio
 import datetime as dt
 import logging
+import re
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..business import is_open_at
 from ..db import Booking, Business, Message, Order
-from ..phrases import booking_text, confirmation_sms, order_sms, order_text
+from ..phrases import booking_text, confirmation_sms, order_sms, order_text, say
 from ..providers.base import SMS, ToolCall, ToolResult
 from ..store import BookingError, Store, normalize_phone
 
@@ -26,19 +27,21 @@ class _Args(BaseModel):
 
 class ProposeBooking(_Args):
     """Check a booking's date, hours and space, and get the exact details to read back. Saves nothing."""
-    guest_name: str = Field(min_length=1, max_length=100)
+    guest_name: str = Field(min_length=1, max_length=100, description="The name the caller gave. Ask for it; never make one up.")
     date: dt.date = Field(description="YYYY-MM-DD. For a motel, the first night.")
     size: int = Field(description="Restaurant: number of people. Motel: number of nights.")
     time: str = Field("", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$",
-                      description="24-hour HH:MM local time. Required for a restaurant; for a motel, arrival time if given.")
+                      description="24-hour HH:MM local time. Required for a restaurant; for a motel, leave it out unless the caller gives an arrival time.")
     guests: int | None = Field(None, ge=1, description="Motel only: number of guests.")
     room_type: str = Field("", max_length=100, description="Motel only: a room type from KNOWLEDGE.")
-    special_requests: str = Field("", max_length=300)
+    special_requests: str = Field("", max_length=300, description="Only something extra the caller asked for, such as an "
+                                                                   "allergy or a high chair. Otherwise leave it out.")
     phone: str = Field("", description="Mobile for the text confirmation, if not the number they're calling from.")
 
 
 class ConfirmBooking(_Args):
-    """Save the booking just proposed. Call only after the caller has said yes to the read-back."""
+    """Save the booking just proposed. Call only after the caller has said yes to the read-back. Takes no details:
+    if anything changed, call propose_booking again instead."""
 
 
 class TakeMessage(_Args):
@@ -88,13 +91,15 @@ class TransferToHuman(_Args):
 
 
 class EndCall(_Args):
-    """Hang up after your goodbye has been spoken."""
+    """Hang up after your goodbye has been spoken. Use it once the caller says goodbye or needs nothing else."""
 
 
 TOOLS = {"propose_booking": ProposeBooking, "confirm_booking": ConfirmBooking,
          "take_message": TakeMessage, "note_question": NoteQuestion, "propose_order": ProposeOrder,
          "confirm_order": ConfirmOrder, "transfer_to_human": TransferToHuman, "end_call": EndCall}
 ORDER_TOOLS = ("propose_order", "confirm_order")
+# What models put down when no one has given a name yet.
+NOT_A_NAME = re.compile(r"\b(?:you|your|my|wife|husband|family|guest|caller|customer|unknown|name)\b", re.I)
 PICKUP_NOTICE = dt.timedelta(minutes=10)
 
 
@@ -111,9 +116,10 @@ class Toolbox:
     """Tools bound to one live call."""
 
     def __init__(self, store: Store, sms: SMS, business: Business, call_id: str, caller: str,
-                 can_transfer: bool):
+                 can_transfer: bool, test: bool = False):
         self.store, self.sms, self.b = store, sms, business
         self.call_id, self.caller, self.can_transfer = call_id, caller, can_transfer
+        self.test = test  # from the owner app: there is no caller ID, so no one to text
         self.language = business.language_default
         self.caller_turns = 0
         self.exit: str | None = None  # "hangup" | "transfer", once the agent asks for it
@@ -137,7 +143,8 @@ class Toolbox:
             return ToolResult(call.id, await getattr(self, f"_{call.name}")(args))
         except ValidationError as e:
             problems = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
-            return ToolResult(call.id, f"Invalid input. {problems}", is_error=True)
+            fix = " To change a detail, call propose_booking with all the details." if call.name == "confirm_booking" else ""
+            return ToolResult(call.id, f"Invalid input. {problems}.{fix}", is_error=True)
         except BookingError as e:
             return ToolResult(call.id, str(e), is_error=True)
         except Exception:
@@ -146,19 +153,47 @@ class Toolbox:
                                        "Offer to transfer or take a message.", is_error=True)
 
     def _booking(self, a: ProposeBooking) -> Booking:
+        phone, request = normalize_phone(a.phone), a.special_requests.strip()
+        if phone in {normalize_phone(x or "") for x in (self.b.agent_number, self.b.phone_number,
+                                                        self.b.forward_to_human_number, self.b.notify_number)}:
+            phone = ""  # the business's own number, not the caller's
         return Booking(business_id=self.b.id, call_id=self.call_id, guest_name=a.guest_name.strip(),
-                       phone=normalize_phone(a.phone) or self.caller, party_size_or_nights=a.size,
+                       phone=phone or self.caller, party_size_or_nights=a.size,
                        date=a.date, time=a.time, guests=a.guests, room_type=a.room_type,
-                       special_requests=a.special_requests.strip(), status="confirmed", sms_status="")
+                       special_requests="" if request.lower().strip(".") in ("none", "no", "n/a", "ninguna", "ninguno") else request, status="confirmed", sms_status="")
+
+    def read_back(self) -> str:
+        """The details just checked, as a question to the caller."""
+        details = booking_text(self.b.type, self._booking(self._proposal[0]), self.language).rstrip(".") if self._proposal else \
+            order_text(self._order[0], self.language) if self._order else ""
+        return details and say("read_back", self.language).format(details)
+
+    def waiting(self) -> str:
+        """The booking or order read back but not saved, for the model to keep in mind."""
+        if self._proposal:
+            return f"booking: {booking_text(self.b.type, self._booking(self._proposal[0]), 'en')}"
+        return f"order: {order_text(self._order[0], 'en')}" if self._order else ""
 
     async def _propose_booking(self, a: ProposeBooking) -> str:
         self._proposal = self.held = None
+        if NOT_A_NAME.search(a.guest_name):
+            raise BookingError("That isn't a name. Ask the caller what name to put it under.")
         if a.phone and not normalize_phone(a.phone):
             raise BookingError("That phone number isn't valid. Ask for it again, with area code.")
         k = self._booking(a)
+        same = ("guest_name", "date", "time", "party_size_or_nights", "guests", "room_type")
+        if done := next((x for x in self.booked if all(getattr(x, f) == getattr(k, f) for f in same)), None):
+            if k.special_requests and k.special_requests != done.special_requests:
+                done.special_requests = "; ".join(filter(None, (done.special_requests, k.special_requests)))[:300]
+                await asyncio.to_thread(self.store.update_booking, done.id, special_requests=done.special_requests)
+                self._notify(f"Request added to {done.guest_name}'s booking: {k.special_requests}")
+                return ("Already booked, and the request is now on the booking for staff to see. Say only that. Don't promise "
+                        "it can be met. For an allergy, say what KNOWLEDGE says and that they should tell their server.")
+            return "Already booked. Don't book it again. Answer what the caller just asked."
         await asyncio.to_thread(self.store.check_availability, self.b, k)
         self._proposal, self.held = (a, self.caller_turns), k
-        note = "" if k.phone else " No phone number yet: also ask for a mobile number for the text."
+        note = "" if k.phone or self.test else \
+            " No phone number yet: ask once for a mobile number for the text. A yes is enough to save it without one."
         return f"Available, NOT saved yet. Read this back and ask if it's right: " \
                f"{booking_text(self.b.type, k, self.language)}.{note}"
 
@@ -181,6 +216,7 @@ class Toolbox:
         self._notify(f"New booking by phone: {booking_text(self.b.type, k, 'en')}. Tel {k.phone or 'none'}")
         sent = bool(k.phone) and not status.startswith("failed")
         result = f"Saved: {details}. " + (
+            "This is a test call, so don't mention a text." if self.test and not k.phone else
             "A text confirmation is on its way." if sent else
             "The text could NOT be sent. Tell the caller the booking is saved but they won't get a text.")
         self._last_saved = (a, result)

@@ -21,9 +21,9 @@ from ..costs import CostMeter, add_costs
 from ..db import Business, Call, utcnow
 from ..phrases import LANGUAGE_NAMES, booking_text, greeting, notices, order_text, say
 from ..providers.base import (LLM, SMS, TTS, LLMError, MediaTransport, Msg, RecordingStore,
-                              STTSession, TextDelta, TurnDone)
+                              STTSession, TextDelta, ToolCall, TurnDone)
 from ..store import Store
-from .speech import Sentences
+from .speech import Sentences, claims_saved, farewell, plain_yes
 from .tools import Toolbox, tool_specs
 
 log = logging.getLogger(__name__)
@@ -60,7 +60,8 @@ class CallSession:
         self.max_seconds = business.max_minutes * 60 or settings.max_call_seconds
         self.lang = call.language
         self.tools = Toolbox(store, sms, business, call.id, call.caller_number,
-                             can_transfer=bool(business.forward_to_human_number) and not staff_unavailable)
+                             can_transfer=bool(business.forward_to_human_number) and not staff_unavailable,
+                             test=call.simulated)
         self.tools.language = self.lang
         self.cost = CostMeter(rates, llm.model, settings.stt_provider, tts.name)
         self.rec, self.record = Recorder(), business.record_calls
@@ -80,6 +81,8 @@ class CallSession:
         self._protected_until = 0.0
         self._last_heard = 0.0
         self._idle_prompts = 0
+        self._leaving = False  # the caller just said goodbye
+        self._agreed = False  # the caller just gave a plain yes to a read-back
         self._marks: dict[str, asyncio.Event] = {}
         self._done = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
@@ -126,11 +129,14 @@ class CallSession:
             history += f" Staff's note, to help them but never to read out: {json.dumps(known.owner_notes, ensure_ascii=False)}"
         prior = "\n".join(f"{x['role']}: {x['text']}" for x in self.transcript) if self.staff_unavailable else ""
         now = datetime.now(ZoneInfo(self.b.timezone))
-        self._context = render_call_context(self.b, now, self.call.caller_number, history, prior)
+        self._context = render_call_context(self.b, now, self.call.caller_number, history, prior,
+                                            test=self.call.simulated)
 
     async def _open(self) -> None:
         opening = say("no_staff", self.lang) if self.staff_unavailable else \
             greeting(self.b, self.lang, self._returning)
+        if getattr(self.llm, "needs_read_back", False) and hasattr(self.llm, "warm"):
+            self._tasks.add(asyncio.create_task(self._warm()))
         self.notes.append(f'You opened the call by saying: "{opening}"')
 
         # The opening carries the legal notices, so callers can't talk over it.
@@ -144,6 +150,10 @@ class CallSession:
             self._protected_until = self.rec.seconds() + self.rec.playback_left()
         opened.result()  # a voice failure is a call failure
         await self._stt_loop()
+
+    async def _warm(self) -> None:
+        with contextlib.suppress(LLMError):  # only a head start; a real problem shows up on the first answer
+            await self.llm.warm(self._system, self._context, tool_specs(self.b))
 
     # ---- Inputs ----------------------------------------------------------------------
 
@@ -186,8 +196,14 @@ class CallSession:
         self.tools.caller_turns += 1
         self._line("caller", text)
         notes = [f"Caller is speaking {LANGUAGE_NAMES[self.lang]}.", *self.notes]
+        if waiting := self.tools.waiting():
+            kind = waiting.split(":")[0]
+            notes.append(f"Not saved yet, {waiting}. If the caller now says yes, call confirm_{kind}. If they change "
+                         f"something, call propose_{kind} again. Answer any question they ask.")
         if self._wrapping:
             notes.append("The call is near its time limit. Finish what's in progress and say goodbye.")
+        self._agreed = bool(waiting) and plain_yes(text)
+        self._leaving = farewell(text)
         self._reply_to(f"[{' '.join(notes)}]\n{text}")
 
     def _reply_to(self, message: str) -> None:
@@ -251,17 +267,39 @@ class CallSession:
             if not started:
                 speak(say("filler", self.lang))
 
+        corrected = False
         helpers = [asyncio.create_task(speaker()), asyncio.create_task(filler())]
         try:
             if self.lang not in self._noticed:  # give the legal notices in the caller's language too
                 self._noticed.add(self.lang)
                 if text := notices(self.b, self.lang):
                     speak(text)
+            if self._agreed and getattr(self.llm, "needs_read_back", False):
+                # Small models sometimes promise to save and don't, so a plain yes saves here.
+                kind = self.tools.waiting().split(":")[0]
+                work = asyncio.create_task(self._run_tools(
+                    Msg("assistant", "", [ToolCall(f"yes{self.tools.caller_turns}", f"confirm_{kind}", {})])))
+                try:
+                    await asyncio.shield(work)
+                except asyncio.CancelledError:
+                    await work
+                    raise
             for _ in range(MAX_TOOL_ROUNDS):
                 done, spoke = await self._generate(speak)
                 if done.stop != "tools":
                     if done.message.text or done.message.tool_calls:  # models refuse an empty turn in the history
                         self.history.append(done.message)
+                    waiting, nothing = self.tools.waiting(), not (self.tools.booked or self.tools.orders)
+                    if not corrected and (waiting or nothing) and claims_saved(done.message.text, warm=bool(waiting)):
+                        corrected = True
+                        self.history.append(Msg("user", "[You spoke as if it is saved, but it is NOT. If the caller said "
+                                                "yes to the read-back, call the confirm tool now. If nothing was read back "
+                                                "yet, call the propose tool. Otherwise tell them it isn't saved "
+                                                "yet and ask if the details are right.]"))
+                        continue
+                    if self._leaving and getattr(self.llm, "needs_read_back", False) and not self.tools.waiting() and \
+                            not done.message.text.rstrip().endswith("?"):
+                        self.tools.exit = "hangup"  # small models say goodbye but forget to hang up
                     break
                 work = asyncio.create_task(self._run_tools(done.message))
                 try:
@@ -271,6 +309,11 @@ class CallSession:
                     raise
                 if spoke and all(c.name == "note_question" for c in done.message.tool_calls):
                     break  # already told the caller; nothing to add
+                if getattr(self.llm, "needs_read_back", False) and not self.tools.exit and \
+                        done.message.tool_calls[-1].name.startswith("propose_") and (line := self.tools.read_back()):
+                    speak(line)  # small models skip details, so this never depends on one
+                    self.history.append(Msg("assistant", line))
+                    break
                 if self.tools.exit:
                     if not spoke:
                         speak(say("transfer" if self.tools.exit == "transfer" else "goodbye", self.lang))

@@ -7,9 +7,10 @@ import datetime as dt
 from collections import Counter
 from datetime import timedelta
 from typing import Annotated, Literal
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -17,7 +18,7 @@ from .. import owner_settings
 from ..accounts import MIN_PASSWORD
 from ..db import Booking, Business, Call, Caller, Message, Order, User, utcnow
 from ..store import BookingError, normalize_phone
-from .dashboard import db, recording_response
+from .dashboard import db, recording_response, talk
 
 router = APIRouter(prefix="/api")
 DONE_DAYS = 30
@@ -26,10 +27,14 @@ LINE_ROLES = {"agent": "ai", "caller": "caller", "staff": "note"}
 TOO_MANY = "Too many tries. Wait 15 minutes and try again."
 
 
+async def session_user(c: Request | WebSocket) -> User | None:
+    uid, version = c.session.get("owner") or ("", 0)
+    user = await db(c.app.state.accounts.get, uid) if uid else None
+    return user if user and user.session_version == version else None  # removed, or the password was changed since
+
+
 async def signed_in(request: Request) -> User:
-    uid, version = request.session.get("owner") or ("", 0)
-    user = await db(request.app.state.accounts.get, uid) if uid else None
-    if not user or user.session_version != version:  # removed, or the password was changed since
+    if not (user := await session_user(request)):
         raise HTTPException(401, "Sign in first.")
     return user
 
@@ -104,9 +109,10 @@ def business_json(b: Business) -> dict:
 
 
 @router.get("/me")
-async def me(user: Owner):
+async def me(request: Request, user: Owner):
+    talks = request.app.state.service.settings.stt_provider == "whisper"
     return {"email": user.email, "name": user.name,
-            "businesses": [business_json(b) for b in sorted(user.businesses, key=lambda b: b.name)]}
+            "businesses": [{**business_json(b), "talk": talks} for b in sorted(user.businesses, key=lambda b: b.name)]}
 
 
 def check_access(user: User, business_id: str | None) -> None:
@@ -237,16 +243,39 @@ async def take_over(request: Request, c: OwnCall):
     return {"error": ""}
 
 
-# ---- Typed test calls ----
+# ---- Test calls, typed or spoken ----
+
+async def too_many_tests(svc, b: Business) -> str:
+    if await db(svc.store.tests_today, b.id) >= TESTS_PER_DAY:
+        return f"That's {TESTS_PER_DAY} test calls in a day, which is the limit. Try again tomorrow."
+    if sum(s.call.simulated and s.b.id == b.id for s in svc.sessions.values()) >= 5:
+        return "Too many test calls are open. Hang up one of them first."
+    return ""
+
 
 @router.post("/test-calls")
 async def start_test(request: Request, b: OwnBusiness):
     svc = request.app.state.service
-    if await db(svc.store.tests_today, b.id) >= TESTS_PER_DAY:
-        return problem(f"That's {TESTS_PER_DAY} test calls in a day, which is the limit. Try again tomorrow.", 429)
-    if sum(s.call.simulated and s.b.id == b.id for s in svc.sessions.values()) >= 5:
-        return problem("Too many test calls are open. Hang up one of them first.", 429)
+    if why := await too_many_tests(svc, b):
+        return problem(why, 429)
     return {"id": (await svc.start_test(b)).id}
+
+
+@router.websocket("/test-calls/talk")
+async def talk_to_it(ws: WebSocket, business: str):
+    """A test call by microphone. Only with free local speech, so trying it can never cost money."""
+    svc = ws.app.state.service
+    # Cookies travel with cross-site WebSockets, so check that the owner app opened this one.
+    from_app = urlparse(ws.headers.get("origin", "")).netloc == urlparse(svc.settings.owner_app_url).netloc
+    user = await session_user(ws)
+    b = next((x for x in user.businesses if x.id == business), None) if user and from_app else None
+    if not b or svc.settings.stt_provider != "whisper":
+        return await ws.close(1008)
+    await ws.accept()
+    if why := await too_many_tests(svc, b):
+        await ws.send_json({"end": "", "error": why})
+        return await ws.close()
+    await talk(ws, b, voice=1, announce=True)
 
 
 @router.get("/test-calls/{call_id}")

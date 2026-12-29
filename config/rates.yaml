@@ -15,6 +15,7 @@ stt_per_minute:
   transcribe: 0.0240              # placeholder, NOT verified; varies by region and tier
 tts_per_million_chars:
   piper: 0                        # on your own computer
+  windows: 0                      # the voice built into Windows
   elevenlabs: 40.00               # Flash v2.5 API list price
   polly: 16.00                    # neural voices
 telephony_per_minute:

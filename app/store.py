@@ -46,7 +46,8 @@ def check_booking(b: Business, k: Booking, now: datetime) -> None:
     if k.time:
         when = datetime.combine(k.date, datetime.strptime(k.time, "%H:%M").time())
         if when < now:
-            raise BookingError("That time has already passed today.")
+            raise BookingError("That time has already passed today. If they said tomorrow, the date is "
+                               f"{now.date() + timedelta(days=1)}. For a motel, leave the time out unless they gave one.")
         margin = rules.get("last_seating_minutes_before_close", 0) if b.type == "restaurant" else 0
         if not is_open_at(b, when, margin):
             raise BookingError(

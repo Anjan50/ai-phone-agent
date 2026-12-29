@@ -6,6 +6,7 @@ from .db import Booking, Business, Order
 
 PHRASES = {
     "filler": {"en": "One moment, please.", "es": "Un momento, por favor."},
+    "read_back": {"en": "Let me read that back: {}. Is that right?", "es": "Le confirmo: {}. ¿Es correcto?"},
     "transfer": {"en": "Let me get someone who can help with that. One moment.",
                  "es": "Permítame comunicarle con alguien que le pueda ayudar. Un momento."},
     "goodbye": {"en": "Thank you for calling. Goodbye!", "es": "Gracias por llamar. ¡Hasta luego!"},

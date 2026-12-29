@@ -46,7 +46,7 @@ class Service:
     async def warm_up(self) -> None:
         """Local models take a while to load; do it before the first caller, not during."""
         try:
-            if self.settings.stt_provider == "whisper" and self.settings.tts_provider == "piper":
+            if self.settings.stt_provider == "whisper" and self.settings.tts_provider in ("piper", "windows"):
                 from .providers.local_speech import warm_up
                 await asyncio.to_thread(warm_up, self.shared("tts"))
             if self.settings.llm_provider == "ollama":

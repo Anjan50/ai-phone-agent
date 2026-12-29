@@ -4,6 +4,9 @@ Meant for trying the assistant without any paid account. `python -m app.cli loca
 Install with: pip install -r requirements-local.txt
 """
 import asyncio
+import base64
+import subprocess
+import threading
 from collections.abc import AsyncIterator
 from functools import lru_cache
 from pathlib import Path
@@ -29,12 +32,28 @@ def _missing(path: Path) -> RuntimeError:
     return RuntimeError(f"{path.name} is not downloaded; run: python -m app.cli local")
 
 
+def whisper_folder() -> Path | None:
+    """Our own copy, or one another program on this computer already fetched. Never downloads."""
+    if (WHISPER / "model.bin").exists():
+        return WHISPER
+    try:
+        from faster_whisper import download_model
+        found = Path(download_model("small", local_files_only=True))
+        return found if (found / "model.bin").exists() else None
+    except Exception:  # speech isn't installed, or there is no copy
+        return None
+
+
+def has_piper() -> bool:
+    return all((MODELS / f"{v}.onnx").exists() for v in VOICES.values())
+
+
 class Whisper:
     def __init__(self):
-        if not (WHISPER / "model.bin").exists():
+        if not (folder := whisper_folder()):
             raise _missing(WHISPER)
         from faster_whisper import WhisperModel
-        self._model = WhisperModel(str(WHISPER), device="cpu", compute_type="int8", cpu_threads=6)
+        self._model = WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=6)
 
     def hear(self, audio, hint: str | None, names: list[str]) -> tuple[str, str | None]:
         """(text, "en" or "es"). Text is "" when it was noise."""
@@ -157,7 +176,55 @@ class PiperTTS:
             yield await asyncio.to_thread(_to_phone, c.audio_int16_bytes, c.sample_rate)
 
 
-def warm_up(tts: PiperTTS) -> None:
+class WindowsTTS:
+    """The voice that comes with Windows: nothing to download, but plainer than Piper, and English only."""
+    name = "windows"
+    multilingual = False
+    RATE = 22050
+    # One helper process, kept open: starting PowerShell for each sentence would add a second of silence.
+    SCRIPT = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$female = $voice.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'en-US' -and $_.VoiceInfo.Gender -eq 'Female' } | Select-Object -First 1
+if ($female) { $voice.SelectVoice($female.VoiceInfo.Name) }
+$format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(22050, 'Sixteen', 'Mono')
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $out = New-Object System.IO.MemoryStream
+  $voice.SetOutputToAudioStream($out, $format)
+  $voice.Speak([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line)))
+  $voice.SetOutputToNull()
+  [Console]::Out.WriteLine([Convert]::ToBase64String($out.ToArray()))
+}
+"""
+
+    def __init__(self):
+        self._process, self._lock = None, threading.Lock()
+
+    def _speak(self, text: str) -> bytes:
+        with self._lock:
+            if not self._process or self._process.poll() is not None:
+                code = base64.b64encode(self.SCRIPT.encode("utf-16-le")).decode()
+                self._process = subprocess.Popen(
+                    ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", code], text=True,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self._process.stdin.write(base64.b64encode(text.encode()).decode() + "\n")
+            self._process.stdin.flush()
+            if not (answer := self._process.stdout.readline().strip()):
+                raise RuntimeError("the Windows voice didn't answer")
+            return base64.b64decode(answer)
+
+    async def stream(self, text: str, language: str, voice_id: str = "") -> AsyncIterator[bytes]:
+        pcm = await asyncio.to_thread(self._speak, text)
+        yield await asyncio.to_thread(_to_phone, pcm, self.RATE)
+
+    def warm_up(self) -> None:
+        self._speak("Ready")
+
+
+def warm_up(tts: PiperTTS | WindowsTTS) -> None:
     whisper()
+    if isinstance(tts, WindowsTTS):
+        return tts.warm_up()
     for language in VOICES:
         tts.voice(language)

@@ -272,7 +272,7 @@ def knowledge_text(items: list[dict]) -> str:
 
 
 def render_call_context(b: Business, now: datetime, caller_number: str, history: str,
-                        prior_transcript: str = "") -> str:
+                        prior_transcript: str = "", test: bool = False) -> str:
     """Per-call facts. Fixed at the start of the call and kept out of the cached prompt."""
     days = [now.date() + timedelta(days=i) for i in range(15)]
     calendar = ", ".join(f"{DAY_NAMES[d.weekday()][:3]} {d.isoformat()}" for d in days)
@@ -280,10 +280,12 @@ def render_call_context(b: Business, now: datetime, caller_number: str, history:
             "Booking size is the number of nights; also ask how many guests and which room type.")
     lines = [
         "THIS CALL",
-        f"Local time now: {DAY_NAMES[now.weekday()]} {now:%Y-%m-%d %H:%M}. Next days: {calendar}.",
+        f"Local time now: {DAY_NAMES[now.weekday()]} {now:%Y-%m-%d %H:%M}. "
+        f"Tomorrow is {days[1].isoformat()}. Next days: {calendar}.",
         f"{unit} Bookings larger than {b.booking.get('max_size')} go to staff.",
         "Caller ID: " + ("available; use it for the text confirmation unless they give another number."
-                         if caller_number else "withheld; ask for a mobile number for the confirmation."),
+                         if caller_number else "none, because the owner is testing. Don't ask for a number for the text."
+                         if test else "withheld; ask for a mobile number for the confirmation."),
         f"Caller history: {history or 'none; treat as a new caller.'}",
     ]
     if prior_transcript:

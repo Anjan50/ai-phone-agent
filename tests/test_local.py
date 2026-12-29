@@ -81,6 +81,7 @@ async def test_piper_makes_phone_audio():
 
 def test_missing_models_say_what_to_do(monkeypatch, tmp_path):
     monkeypatch.setattr(local_speech, "WHISPER", tmp_path / "whisper-small")
+    monkeypatch.setattr("faster_whisper.download_model", lambda *a, **k: str(tmp_path))  # no copy elsewhere either
     with pytest.raises(RuntimeError, match="app.cli local"):
         local_speech.Whisper()
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Phone, PhoneCall, PhoneOff, Send } from "lucide-react";
+import { Keyboard, Mic, PhoneCall, PhoneOff, Send } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -12,13 +12,16 @@ import { TranscriptBubble } from "@/components/calls/transcript";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { endTest, fetchTest, reason, sayInTest, startTest } from "@/lib/backend";
-import { suggestions } from "./suggestions";
+import { startVoiceCall, type VoiceCall } from "@/lib/voice-call";
+import { bookingSuggestion, suggestions } from "./suggestions";
 
-/** A whole call with the owner's own assistant, typed instead of spoken. */
+/** A whole call with the owner's own assistant: typed, or spoken where the server can listen for free. */
 export function RealTest() {
   const { business } = useBusiness();
   const client = useQueryClient();
   const [callId, setCallId] = useState<string | null>(null);
+  const [spoken, setSpoken] = useState(false);
+  const voice = useRef<VoiceCall | null>(null);
   const [starting, setStarting] = useState(false);
   const [text, setText] = useState("");
   /** What was just typed, shown until the call's own transcript has it. */
@@ -48,9 +51,48 @@ export function RealTest() {
     end.current?.scrollIntoView({ block: "nearest" }); // no return: newer browsers give back a promise, which React would call
   }, [lines.length, pending]);
 
+  // The microphone must not stay on after this screen is gone.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; voice.current?.hangUp(); };
+  }, []);
+
+  const talk = async () => {
+    setStarting(true);
+    setSent(null);
+    try {
+      const call = await startVoiceCall(business, {
+        call: (id) => { if (here.current) { setSpoken(true); setCallId(id); } },
+        end: (error) => {
+          voice.current = null;
+          if (!here.current) return;
+          if (error) toast.error("The call had a problem", { description: error });
+          void client.invalidateQueries({ queryKey: ["test"] });
+        },
+      });
+      if (here.current) voice.current = call;
+      else call.hangUp();
+    } catch (e) {
+      toast.error("The call didn't start", { description: e instanceof Error ? e.message : reason(e) });
+    }
+    setStarting(false);
+  };
+  const hangUp = async () => {
+    if (voice.current) return voice.current.hangUp();
+    if (!callId) return;
+    try {
+      await endTest(callId);
+      await query.refetch();
+    } catch (e) {
+      toast.error("The call didn't end", { description: reason(e) });
+    }
+  };
+
   const start = async () => {
     setStarting(true);
     setSent(null);
+    setSpoken(false);
     try {
       setCallId(await startTest(business));
     } catch (e) {
@@ -72,6 +114,16 @@ export function RealTest() {
     }
   };
 
+  const startButtons = (
+    <div className="flex flex-wrap justify-center gap-2">
+      {business.talk && <Button onClick={talk} disabled={starting}><Mic aria-hidden /> {starting ? "Starting…" : "Talk to it"}</Button>}
+      <Button onClick={start} disabled={starting} variant={business.talk ? "outline" : "default"}>
+        <Keyboard aria-hidden /> {business.talk ? "Type instead" : starting ? "Starting…" : "Start a test call"}
+      </Button>
+    </div>
+  );
+  const examples = [bookingSuggestion[business.type], ...suggestions[business.type]];
+
   return (
     <>
       <PageHeader title="Test your assistant" description="Play a caller and see what it says, before any real caller does." />
@@ -79,8 +131,8 @@ export function RealTest() {
         <ErrorState what="Your test call" onRetry={() => void query.refetch()} />
       ) : !callId ? (
         <EmptyState
-          icon={PhoneCall} title="Start a test call" body={`You type what a caller would say. The assistant uses your own hours, topics, ${business.type === "motel" ? "rooms" : "tables"} and offers.`}
-          action={<Button onClick={start} disabled={starting}>{starting ? "Starting…" : "Start a test call"}</Button>}
+          icon={PhoneCall} title="Start a test call" body={`${business.talk ? "Speak through your microphone, or type" : "You type"} what a caller would say. The assistant uses your own hours, topics, ${business.type === "motel" ? "rooms" : "tables"} and offers.`}
+          action={startButtons}
         />
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
@@ -99,16 +151,25 @@ export function RealTest() {
             </div>
             <div className="border-t p-4">
               {call?.over ? (
-                <Button onClick={start} disabled={starting} className="w-full"><Phone aria-hidden /> {starting ? "Starting…" : "Start another call"}</Button>
+                startButtons
+              ) : spoken ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Mic className="size-5 shrink-0 text-primary" aria-hidden />
+                  <p className="min-w-0 flex-1 text-sm">
+                    <span className="font-medium">Listening.</span>{" "}
+                    <span className="text-muted-foreground">Try &ldquo;{examples[0]}&rdquo; or &ldquo;{examples[1]}&rdquo;</span>
+                  </p>
+                  <Button variant="outline" onClick={() => void hangUp()}><PhoneOff aria-hidden /> Hang up</Button>
+                </div>
               ) : (
                 <>
                   <div className="mb-3 flex flex-wrap gap-2">
-                    {suggestions[business.type].map((s) => <Button key={s} size="sm" variant="outline" className="rounded-full" onClick={() => void say(s)}>{s}</Button>)}
+                    {examples.map((s) => <Button key={s} size="sm" variant="outline" className="rounded-full" onClick={() => void say(s)}>{s}</Button>)}
                   </div>
                   <form onSubmit={(e) => { e.preventDefault(); void say(text); }} className="flex gap-2">
                     <Input ref={input} value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder="Say something, like “I'd like to book”" aria-label="What the caller says" />
                     <Button type="submit" disabled={!text.trim()}><Send aria-hidden /> Say it</Button>
-                    <Button type="button" variant="outline" onClick={() => void endTest(callId).then(() => query.refetch(), (e) => toast.error("The call didn't end", { description: reason(e) }))}><PhoneOff aria-hidden /> Hang up</Button>
+                    <Button type="button" variant="outline" onClick={() => void hangUp()}><PhoneOff aria-hidden /> Hang up</Button>
                   </form>
                 </>
               )}

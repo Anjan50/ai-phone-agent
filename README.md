@@ -4,6 +4,11 @@ Answers a business's existing phone number through call forwarding. It answers q
 takes and confirms bookings in English or Spanish, texts a confirmation, and hands callers to staff.
 Every call ends with a recording, a transcript, a one-line summary and an estimated cost.
 
+## Show it to someone
+
+Double-click `Start demo.bat`. It runs the whole product on your computer with sample businesses, free, with no accounts.
+[What to show and what to say](docs/demo.md).
+
 ## Run it on your computer
 
 Needs Python 3.13. On Windows, keep the project in a short path such as `C:\phone-agent`; one AWS package has
@@ -15,7 +20,7 @@ python -m venv .venv
 pip install -r requirements.txt
 python -m app.cli init
 python -m app.cli load businesses/example-motel.yaml businesses/example-restaurant.yaml
-uvicorn --factory app.main:create_app --port 8000
+uvicorn --factory app.main:create_app --port 8000 --timeout-keep-alive 75
 ```
 
 Open http://localhost:8000. The password is `ADMIN_PASSWORD` in `.env`. The **Simulator** page lets you talk to the agent

@@ -3,6 +3,7 @@ import asyncio
 import io
 import wave
 
+from app.agent.speech import claims_saved, clean, farewell, plain_yes
 from app.providers.tts import SilentTTS
 
 from .conftest import CALLER, FakeSMS, Phone, ScriptedLLM, local_day
@@ -256,3 +257,75 @@ async def test_hang_up_mid_reply_still_records(svc, motel):
     p.media.hang_up()
     call = await p.ended()
     assert call.outcome == "info" and call.recording_url and call.summary and call.transcript[1]["text"] == "Rooms?"
+
+
+async def test_a_false_confirmation_is_caught_and_the_booking_really_saved(svc, motel):
+    llm = ScriptedLLM({"tools": [("propose_booking", room(motel))]}, {"text": "Is that right?"},
+                      {"text": "Your booking is confirmed. We look forward to seeing you!"},
+                      {"tools": [("confirm_booking", {})]}, {"text": "It's saved now."})
+    p = Phone(svc, motel, llm)
+    await p.say("A queen room for two nights")
+    await p.say("Yes")
+    await p.hang_up()
+    assert len(svc.store.bookings()) == 1
+    assert "Not saved yet, booking: " in llm.seen[2][-1].text
+    assert "NOT" in llm.seen[3][-1].text
+
+
+def test_what_counts_as_claiming_a_booking():
+    for text in ("You're booked!", "Great. Your booking is confirmed for Tuesday.", "Su reserva está confirmada.",
+                 "We look forward to welcoming you."):
+        assert claims_saved(text), text
+    for text in ("Is that right?", "Would you like me to confirm the booking?", "A table is available at 7 PM.",
+                 "So you're all set with parking?"):
+        assert not claims_saved(text), text
+    assert not claims_saved("We look forward to seeing you!", warm=False)
+    assert clean("</think> Sorry.") == "Sorry."
+    assert clean("Have a wonderful day! 😊") == "Have a wonderful day!"
+
+
+async def test_with_a_small_model_the_app_reads_the_booking_back(svc, motel):
+    llm = ScriptedLLM({"tools": [("propose_booking", room(motel, special_requests="None", phone=motel.phone_number))]},
+                      {"text": "Done."})  # never asks to save; a plain yes is enough
+    llm.needs_read_back = True
+    p = Phone(svc, motel, llm)
+    await p.say("A queen room for two nights")
+    await p.say("Yes")
+    await p.hang_up()
+    assert "Let me read that back: arriving" in p.said() and "under Maria Lopez. Is that right?" in p.said()
+    k, = svc.store.bookings()
+    assert k.phone == CALLER and k.special_requests == ""  # not the motel's own number, and no "None"
+
+
+def test_what_counts_as_a_plain_yes():
+    assert all(map(plain_yes, ("Yes", "yes, that's right.", "Yep that's right", "S\u00ed, correcto", "Sounds good")))
+    assert not any(map(plain_yes, ("No", "Yes, but make it six", "yes at 7 instead", "Yes?", "Right, what about parking?",
+                                   "Yes and can you also add a high chair please", "Yesterday")))
+
+
+async def test_a_request_after_booking_joins_the_same_booking(svc, motel):
+    p = Phone(svc, motel, ScriptedLLM(
+        {"tools": [("propose_booking", room(motel))]}, {"text": "Is that right?"},
+        {"tools": [("confirm_booking", {})]}, {"text": "Saved."},
+        {"tools": [("propose_booking", room(motel, special_requests="Peanut allergy"))]}, {"text": "I've added that."}))
+    for words in ("A queen room for two nights", "Yes", "Also, a peanut allergy"):
+        await p.say(words)
+    await p.hang_up()
+    k, = svc.store.bookings()
+    assert k.special_requests == "Peanut allergy"
+
+
+async def test_a_small_model_call_ends_after_goodbye_and_never_invents_a_name(svc, motel):
+    llm = ScriptedLLM({"tools": [("propose_booking", room(motel, guest_name="Your wife and you"))]},
+                      {"text": "What name should I put it under?"}, {"text": "Goodbye!"})
+    llm.needs_read_back = True
+    p = Phone(svc, motel, llm)
+    await p.say("A room for my wife and me")
+    await p.say("Never mind, bye")
+    await p.ended()  # nobody hung up but the assistant
+    assert "What name" in p.said() and "read that back" not in p.said() and not svc.store.bookings()
+
+
+def test_what_counts_as_goodbye():
+    assert all(map(farewell, ("ok thanks, bye", "No, that's all.", "No, gracias, eso es todo", "No thanks")))
+    assert not any(map(farewell, ("Is that all?", "No", "Do you have parking?")))

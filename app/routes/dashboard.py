@@ -14,7 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from ..business import hours_text
 from ..config import ROOT
-from ..db import Call
+from ..db import Business, Call
 from ..phrases import booking_text
 from ..providers.simulated import SimMedia, TypedSTT
 from ..providers.telephony_twilio import LogSMS
@@ -218,11 +218,16 @@ async def simulator_ws(ws: WebSocket, business: str, caller: str = "", voice: in
     # Cookies travel with cross-site WebSockets, so check where the page came from.
     if ws.session.get("user") != "admin" or urlparse(ws.headers.get("origin", "")).netloc != ws.headers.get("host"):
         return await ws.close(1008)
+    b = await db(ws.app.state.service.store.business, business)
     await ws.accept()
-    svc = ws.app.state.service
-    b = await db(svc.store.business, business)
     if not b:
         return await ws.close(1008)
+    await talk(ws, b, caller, voice)
+
+
+async def talk(ws: WebSocket, b: Business, caller: str = "", voice: int = 0, announce: bool = False) -> None:
+    """One simulated call over an accepted WebSocket: typed, or spoken as phone audio both ways."""
+    svc = ws.app.state.service
     lines = asyncio.Queue()
     # Speaking uses free local speech only, so trying it can never cost money.
     voice = voice and svc.settings.stt_provider == "whisper"
@@ -250,6 +255,8 @@ async def simulator_ws(ws: WebSocket, business: str, caller: str = "", voice: in
             media.hang_up()
 
     call, _ = await db(svc.store.open_call, b, f"sim-{uuid.uuid4().hex}", normalize_phone(caller), 0, True)
+    if announce:
+        lines.put_nowait({"call": call.id})
     tasks = [asyncio.create_task(sender())]
     end = {"end": call.id, "error": ""}
     try:

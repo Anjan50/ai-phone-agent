@@ -21,8 +21,10 @@ def make_llm(s: Settings) -> LLM:
     if s.llm_provider == "ollama":  # free, on this computer
         from openai import AsyncOpenAI
         from .llm_openai import OpenAILLM
-        return OpenAILLM(AsyncOpenAI(base_url=f"{s.ollama_url}/v1", api_key="local", max_retries=0, timeout=60),
-                         model, extra={"reasoning_effort": "none", "temperature": 0.3})
+        llm = OpenAILLM(AsyncOpenAI(base_url=f"{s.ollama_url}/v1", api_key="local", max_retries=0, timeout=60),
+                         model, extra={"reasoning_effort": "none", "temperature": 0.1})
+        llm.needs_read_back = True
+        return llm
     if s.llm_provider == "openai":
         from openai import AsyncOpenAI
         from .llm_openai import OpenAILLM
@@ -61,6 +63,9 @@ def make_tts(s: Settings, provider: str = "") -> TTS:
     if provider == "piper":
         from .local_speech import PiperTTS
         return PiperTTS()
+    if provider == "windows":
+        from .local_speech import WindowsTTS
+        return WindowsTTS()
     raise ConfigError(f"unknown TTS_PROVIDER {provider!r}")
 
 

@@ -81,17 +81,17 @@ def local(yes: bool) -> None:
     import shutil
     import urllib.request
 
-    from .providers.local_speech import MODELS, VOICES, WHISPER
+    from .providers.local_speech import MODELS, VOICES, WHISPER, whisper_folder
     base = "https://huggingface.co"
     files = {WHISPER / n: f"{base}/Systran/faster-whisper-small/resolve/main/{n}"
-             for n in ("config.json", "tokenizer.json", "vocabulary.txt", "model.bin")}
+             for n in ("config.json", "tokenizer.json", "vocabulary.txt", "model.bin")} if not whisper_folder() else {}
     for v in VOICES.values():
         lang, name, quality = v.split("-")
         for ext in (".onnx", ".onnx.json"):
             files[MODELS / (v + ext)] = (f"{base}/rhasspy/piper-voices/resolve/main/"
                                          f"{lang[:2]}/{lang}/{name}/{quality}/{v}{ext}")
     todo = {p: u for p, u in files.items() if not p.exists()}
-    print(f"Speech models: {len(todo)} files to download from huggingface.co (about 610 MB in all)")
+    print(f"Speech models: {len(todo)} files to download from huggingface.co (about 610 MB if you have none of them)")
     print(f"AI model: {LOCAL_MODEL} from ollama.com (about 5.2 GB), if you don't have it yet")
     if not yes:
         return print("Nothing downloaded. Run again with --yes to go ahead.")
@@ -112,8 +112,8 @@ def local(yes: bool) -> None:
                     sys.exit(f"Ollama: {error}")
     try:
         ollama("/api/pull", {"model": LOCAL_MODEL})
-        # Ollama's default context is too short for the prompt plus a whole call.
-        ollama("/api/create", {"model": "phone-agent-local", "from": LOCAL_MODEL, "parameters": {"num_ctx": 12288}})
+        # Enough for the instructions plus a whole call. Any more spills off an 8 GB graphics card, which is far too slow.
+        ollama("/api/create", {"model": "phone-agent-local", "from": LOCAL_MODEL, "parameters": {"num_ctx": 8192}})
     except OSError as e:
         sys.exit(f"Ollama isn't answering ({e}). Install it from https://ollama.com and start it.")
     print("Ready. In .env set LLM_PROVIDER=ollama, LLM_MODEL=phone-agent-local, STT_PROVIDER=whisper, "

@@ -62,6 +62,13 @@ class OpenAILLM:
         stop = {"tool_calls": "tools", "stop": "end", "content_filter": "refusal"}.get(finish, "truncated")
         yield TurnDone(Msg("assistant", text, tool_calls), usage, stop)
 
+    async def warm(self, system: str, context: str, tools: list[dict]) -> None:
+        """Have a local model read its instructions during the greeting, so the first answer isn't slow."""
+        stream = OpenAILLM(self.client, self.model, {**self._extra, "max_tokens": 1}).stream(
+            system, context, [Msg("user", "Hi")], tools)
+        async for _ in stream:
+            pass
+
     async def complete(self, system: str, prompt: str) -> tuple[str, Usage]:
         try:
             r = await self.client.chat.completions.create(
