@@ -1,0 +1,23 @@
+Hi, I'm Anjan. When a restaurant or a small motel gets busy, the phone rings and nobody picks up. Often, that caller just books somewhere else. So I'm building Hostline, an AI phone assistant that answers for them.
+
+This is the first working version. It runs on my own computer, and the businesses and callers you see here are made up.
+
+Let me play you a test call. I've cut out the pauses, and the caller is a computer voice, but the conversation is real.
+
+And here is that booking. Tomorrow at seven thirty, the table is taken, under Jordan. Nobody typed anything.
+
+Every call is saved, with a recording, a transcript, and a short summary. So the owner can check exactly what was said.
+
+If someone needs a person, for a big party or an urgent problem, the assistant takes a message, and it lands here in Follow-ups.
+
+The owner decides what the assistant knows. Opening hours, parking, allergies, the rules for booking. All in plain words, and easy to change.
+
+Insights shows when the phone rings most, and the questions the assistant couldn't answer yet.
+
+And it's not only for restaurants. Switch to a motel, and the same assistant books rooms instead of tables, in English or in Spanish.
+
+Here's the part I care about most. The AI doesn't get the final word. The app checks the hours and the free tables, reads the details back, and saves only after a clear yes. And right now, the listening, the AI, and the voice all run free on my own machine.
+
+It's not finished. On my computer, each reply takes three to six seconds. It can still get a fact wrong. And it hasn't answered a real phone line yet. That's the next step. A phone number, a server, and one real business to try it with.
+
+If you run a restaurant or a motel, or you know someone who does, tell me what you would need from it. I'd really like to hear it. Thanks for watching.

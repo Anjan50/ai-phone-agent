@@ -4,6 +4,14 @@ Answers a business's existing phone number through call forwarding. It answers q
 takes and confirms bookings in English or Spanish, texts a confirmation, and hands callers to staff.
 Every call ends with a recording, a transcript, a one-line summary and an estimated cost.
 
+## Watch the demo
+
+[![Watch the three-minute demo on YouTube](video/thumbnail.png)](https://youtu.be/UYzDG2O9mh8)
+
+[A three-minute video](https://youtu.be/UYzDG2O9mh8) of the first working version: a test call that books a table, then the
+owner app. The businesses and guests are made up, the caller is a computer voice, and the narration is an AI copy of
+Anjan's own voice.
+
 ## Show it to someone
 
 Double-click `Start demo.bat`. It runs the whole product on your computer with sample businesses, free, with no accounts.

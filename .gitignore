@@ -6,3 +6,7 @@ data/
 businesses/private/
 
 .claude/
+
+# Video working files
+video/build/
+video/*.mp4
