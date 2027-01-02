@@ -4,6 +4,7 @@ import io
 import wave
 
 from app.agent.speech import claims_saved, clean, farewell, plain_yes
+from app.agent.tools import NOT_A_REQUEST
 from app.providers.tts import SilentTTS
 
 from .conftest import CALLER, FakeSMS, Phone, ScriptedLLM, local_day
@@ -329,3 +330,8 @@ async def test_a_small_model_call_ends_after_goodbye_and_never_invents_a_name(sv
 def test_what_counts_as_goodbye():
     assert all(map(farewell, ("ok thanks, bye", "No, that's all.", "No, gracias, eso es todo", "No thanks")))
     assert not any(map(farewell, ("Is that all?", "No", "Do you have parking?")))
+
+
+def test_restating_the_booking_is_not_a_special_request():
+    assert all(map(NOT_A_REQUEST.fullmatch, ("None", "Please reserve a table for two.", "Table for 4 people", "Mesa para cuatro")))
+    assert not any(map(NOT_A_REQUEST.fullmatch, ("Table for two by the window", "Peanut allergy", "Mesa para cuatro en la terraza")))

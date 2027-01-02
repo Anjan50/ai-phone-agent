@@ -100,6 +100,9 @@ TOOLS = {"propose_booking": ProposeBooking, "confirm_booking": ConfirmBooking,
 ORDER_TOOLS = ("propose_order", "confirm_order")
 # What models put down when no one has given a name yet.
 NOT_A_NAME = re.compile(r"\b(?:you|your|my|wife|husband|family|guest|caller|customer|unknown|name)\b", re.I)
+# "None", or only the booking over again: "Please reserve a table for two."
+NOT_A_REQUEST = re.compile(r"(?:none|no|n/a|ninguna|ninguno|(?:please )?(?:reserve|book)? ?(?:a |the )?(?:table|room) for (?:\w+|\d+)(?: people| guests)?|"
+                           r"(?:reservar )?(?:una )?(?:mesa|habitaci\u00f3n) para (?:\w+|\d+)(?: personas)?)\.?", re.I)
 PICKUP_NOTICE = dt.timedelta(minutes=10)
 
 
@@ -160,7 +163,7 @@ class Toolbox:
         return Booking(business_id=self.b.id, call_id=self.call_id, guest_name=a.guest_name.strip(),
                        phone=phone or self.caller, party_size_or_nights=a.size,
                        date=a.date, time=a.time, guests=a.guests, room_type=a.room_type,
-                       special_requests="" if request.lower().strip(".") in ("none", "no", "n/a", "ninguna", "ninguno") else request, status="confirmed", sms_status="")
+                       special_requests="" if NOT_A_REQUEST.fullmatch(request) else request, status="confirmed", sms_status="")
 
     def read_back(self) -> str:
         """The details just checked, as a question to the caller."""
